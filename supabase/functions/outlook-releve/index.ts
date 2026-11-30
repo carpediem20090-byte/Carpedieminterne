@@ -9,6 +9,8 @@
 //   créée (source = 'mail'). Les images sont marquées « a_traiter » : l'appli
 //   les nettoie à la première ouverture.
 //   Autres fichiers (Word, Excel…) → signalés dans le message de la demande.
+// Plusieurs mails d'une même adresse (pas encore imprimés, moins de 6 h) sont
+// regroupés dans une seule demande.
 // Mails de ChatGPT / Microsoft ignorés. Chaque mail n'est traité qu'une fois.
 //
 // Déployée avec verify_jwt = false : protégée par la clé « x-cle-releve »
@@ -27,6 +29,7 @@ const GRAPH = 'https://graph.microsoft.com/v1.0'
 const EXCLUS = ['openai.com', 'chatgpt.com', 'microsoft.com', 'microsoftonline.com', 'outlook.fr.microsoft']
 const MAX_MAILS_PAR_RELEVE = 10
 const MAX_FICHIERS = 60
+const FENETRE_REGROUPEMENT = 6 * 3600 * 1000 // 6 h
 
 function decodeBase64(b64: string): Uint8Array {
   const binaire = atob(b64)
@@ -165,7 +168,27 @@ Deno.serve(async (req) => {
         // 3. Pièces jointes.
         const pj = await graph(`/me/messages/${encodeURIComponent(mail.id)}/attachments`, acces)
         const pieces = (pj.value ?? []) as PieceJointe[]
-        const id = crypto.randomUUID()
+
+        // Regroupement : même expéditeur, demande pas encore imprimée, premier
+        // mail il y a moins de 6 h → on ajoute à cette demande (un client qui
+        // envoie un fichier par mail = une seule demande, un seul PDF).
+        let groupe: { id: string; fichiers: Record<string, unknown>[]; message: string | null; nb_mails: number } | null =
+          null
+        if (adresse) {
+          const { data } = await admin
+            .from('impressions_demandes')
+            .select('id, fichiers, message, nb_mails')
+            .eq('source', 'mail')
+            .eq('statut', 'nouvelle')
+            .eq('expediteur', adresse)
+            .gte('cree_le', new Date(Date.parse(mail.receivedDateTime) - FENETRE_REGROUPEMENT).toISOString())
+            .order('cree_le', { ascending: false })
+            .limit(1)
+            .maybeSingle()
+          if (data && (data.fichiers as unknown[]).length < MAX_FICHIERS) groupe = data
+        }
+        const id = groupe?.id ?? crypto.randomUUID()
+        const deja = groupe?.fichiers.length ?? 0
         const fichiers: Record<string, unknown>[] = []
         const nonPris: string[] = []
         for (const p of pieces) {
@@ -178,8 +201,8 @@ Deno.serve(async (req) => {
           // Petites images intégrées au mail (logos, signatures, icônes) : ignorées.
           // Une vraie photo intégrée pèse bien plus que 40 Ko.
           if (t.type === 'image' && p.isInline && p.size < 40_000) continue
-          if (fichiers.length >= MAX_FICHIERS) break
-          const chemin = `${id}/${String(fichiers.length + 1).padStart(2, '0')}-origine.${t.ext}`
+          if (deja + fichiers.length >= MAX_FICHIERS) break
+          const chemin = `${id}/${String(deja + fichiers.length + 1).padStart(2, '0')}-origine.${t.ext}`
           const { error } = await admin.storage
             .from('impressions')
             .upload(chemin, decodeBase64(p.contentBytes), { contentType: t.mime, upsert: true })
@@ -208,19 +231,34 @@ Deno.serve(async (req) => {
         }
 
         const nom = (mail.from?.emailAddress?.name || adresse || 'Mail').slice(0, 60)
-        const morceaux = [`📧 ${mail.subject?.trim() || '(sans objet)'}`]
-        if (adresse) morceaux.push(adresse)
-        if (nonPris.length) morceaux.push(`⚠️ Non importé (à ouvrir dans le mail) : ${nonPris.join(', ')}`)
-        const { error: erreurDemande } = await admin.from('impressions_demandes').insert({
-          id,
-          nom,
-          message: morceaux.join(' · ').slice(0, 300),
-          copies: 1,
-          fichiers,
-          source: 'mail',
-          cree_le: mail.receivedDateTime,
-        })
-        if (erreurDemande) throw new Error(erreurDemande.message)
+        const alerte = nonPris.length ? ` · ⚠️ Non importé (à ouvrir dans le mail) : ${nonPris.join(', ')}` : ''
+        if (groupe) {
+          const nb = (groupe.nb_mails ?? 1) + 1
+          const { error: erreurAjout } = await admin
+            .from('impressions_demandes')
+            .update({
+              fichiers: [...groupe.fichiers, ...fichiers],
+              nb_mails: nb,
+              message: `📧 ${nb} mails regroupés · ${adresse}${alerte}`.slice(0, 300),
+            })
+            .eq('id', groupe.id)
+          if (erreurAjout) throw new Error(erreurAjout.message)
+        } else {
+          const morceaux = [`📧 ${mail.subject?.trim() || '(sans objet)'}`]
+          if (adresse) morceaux.push(adresse)
+          const { error: erreurDemande } = await admin.from('impressions_demandes').insert({
+            id,
+            nom,
+            message: (morceaux.join(' · ') + alerte).slice(0, 300),
+            copies: 1,
+            fichiers,
+            source: 'mail',
+            expediteur: adresse || null,
+            nb_mails: 1,
+            cree_le: mail.receivedDateTime,
+          })
+          if (erreurDemande) throw new Error(erreurDemande.message)
+        }
         await noter('importe', id)
         bilan.importes++
       } catch (e) {

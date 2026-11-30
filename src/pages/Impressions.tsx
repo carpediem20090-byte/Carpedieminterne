@@ -148,6 +148,7 @@ export default function Impressions() {
                   </div>
                   <div className="text-sm text-encre/60">
                     {d.fichiers.length} document{d.fichiers.length > 1 ? 's' : ''}
+                    {(d.nb_mails ?? 1) > 1 && ` (${d.nb_mails} mails)`}
                     {d.copies > 1 && <strong className="text-corail"> · {d.copies} exemplaires</strong>} ·{' '}
                     {depuis(d.cree_le)}
                   </div>
@@ -253,13 +254,31 @@ function DetailDemande({
     return copie
   }
 
+  /**
+   * Enregistre les pages nettoyées SANS perdre les fichiers arrivés entre-temps
+   * (mails regroupés pendant que la demande est ouverte) : on repart de la
+   * liste actuelle en base et on n'y remplace que les pages qu'on a retouchées.
+   */
   async function enregistrerFichiers(liste: FichierDemande[]) {
-    setFichiers(liste)
-    await supabase.from('impressions_demandes').update({ fichiers: liste }).eq('id', demande.id)
+    const { data } = await supabase.from('impressions_demandes').select('fichiers').eq('id', demande.id).maybeSingle()
+    const enBase = ((data?.fichiers as FichierDemande[] | undefined) ?? liste).map((f) => {
+      const notre = liste.find((l) => l.chemin === f.chemin || (l.original && l.original === f.chemin) || (f.original && f.original === l.original))
+      return notre ?? f
+    })
+    setFichiers(enBase)
+    await supabase.from('impressions_demandes').update({ fichiers: enBase }).eq('id', demande.id)
     setVersionUrls((v) => v + 1)
   }
 
-  // Images arrivées par mail : nettoyées une fois, à la première ouverture.
+  // Nouveaux fichiers arrivés pendant que la demande est ouverte (mails regroupés).
+  useEffect(() => {
+    if (demande.fichiers.length <= fichiers.length) return
+    setFichiers((l) => [...l, ...demande.fichiers.slice(l.length)])
+    setVersionUrls((v) => v + 1)
+  }, [demande.fichiers.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Images arrivées par mail : nettoyées une fois, à la première ouverture
+  // (et quand de nouvelles pages arrivent pendant que la demande est ouverte).
   useEffect(() => {
     const aFaire = fichiers.map((f, i) => (f.a_traiter ? i : -1)).filter((i) => i >= 0)
     if (!aFaire.length) return
@@ -282,7 +301,7 @@ function DetailDemande({
     return () => {
       annule = true
     }
-  }, [demande.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [demande.id, fichiers.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function changerMode(i: number, mode: ModeImpression) {
     setTravail('Nouvelle version de la page…')
@@ -301,8 +320,15 @@ function DetailDemande({
     if (pdf) URL.revokeObjectURL(pdf.url)
   }, [pdf])
 
+  const ETAT_VIDE: EtatPage = { rotation: 0, recadrage: null, retiree: false }
+  const etat = (i: number) => etats[i] ?? ETAT_VIDE
   function majEtat(i: number, maj: Partial<EtatPage>) {
-    setEtats((l) => l.map((e, j) => (j === i ? { ...e, ...maj } : e)))
+    setEtats((l) => {
+      const c = [...l]
+      while (c.length <= i) c.push(ETAT_VIDE)
+      c[i] = { ...c[i], ...maj }
+      return c
+    })
     setPdf(null)
   }
 
@@ -314,7 +340,7 @@ function DetailDemande({
       const nonImprimables: string[] = []
       for (let i = 0; i < fichiers.length; i++) {
         const f = fichiers[i]
-        const e = etats[i]
+        const e = etat(i)
         if (e.retiree) continue
         if (f.type === 'image' && (f.illisible || f.a_traiter || !/\.jpg$/i.test(f.chemin))) {
           nonImprimables.push(f.nom || `page ${i + 1}`)
@@ -383,7 +409,7 @@ function DetailDemande({
     apresSuppression()
   }
 
-  const nbGardees = etats.filter((e) => !e.retiree).length
+  const nbGardees = fichiers.filter((_, i) => !etat(i).retiree).length
 
   return (
     <div className="border-t border-gray-100 p-4 space-y-4">
@@ -400,9 +426,9 @@ function DetailDemande({
             numero={i + 1}
             fichier={f}
             url={urls[f.chemin]}
-            etat={etats[i]}
-            pivoter={() => majEtat(i, { rotation: (etats[i].rotation + 90) % 360 })}
-            basculer={() => majEtat(i, { retiree: !etats[i].retiree })}
+            etat={etat(i)}
+            pivoter={() => majEtat(i, { rotation: (etat(i).rotation + 90) % 360 })}
+            basculer={() => majEtat(i, { retiree: !etat(i).retiree })}
             recadrer={() => setRecadrer(i)}
             changerMode={travail ? undefined : (m) => changerMode(i, m)}
           />
@@ -493,8 +519,8 @@ function DetailDemande({
       {recadrer !== null && urls[fichiers[recadrer].chemin] && (
         <FenetreRecadrage
           url={urls[fichiers[recadrer].chemin]}
-          rotation={etats[recadrer].rotation}
-          valeur={etats[recadrer].recadrage ?? AUCUN_RECADRAGE}
+          rotation={etat(recadrer).rotation}
+          valeur={etat(recadrer).recadrage ?? AUCUN_RECADRAGE}
           fermer={() => setRecadrer(null)}
           valider={(r) => {
             majEtat(recadrer, { recadrage: r })

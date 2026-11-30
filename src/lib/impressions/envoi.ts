@@ -29,6 +29,8 @@ export type DemandeImpression = {
   fichiers: FichierDemande[]
   statut: 'nouvelle' | 'imprimee'
   source: 'page' | 'mail'
+  expediteur?: string | null
+  nb_mails?: number
   cree_le: string
   imprimee_le: string | null
   imprimee_par: string | null
