@@ -3,7 +3,8 @@
 // ou à la demande depuis l'appli). Lecture seule : rien n'est envoyé,
 // déplacé ni supprimé dans la boîte.
 //
-// Pour chaque nouveau mail avec pièce jointe (reçu après la connexion) :
+// Pour chaque nouveau mail (reçu après la connexion), pièces jointes ET photos
+// intégrées au texte (envoi depuis la galerie du téléphone) :
 //   PDF et images → déposés dans le bucket « impressions » et une demande est
 //   créée (source = 'mail'). Les images sont marquées « a_traiter » : l'appli
 //   les nettoie à la première ouverture.
@@ -105,7 +106,10 @@ Deno.serve(async (req) => {
     const depuis = new Date(
       Math.max(new Date(connexion.connecte_le).getTime(), Date.now() - 3 * 86400000),
     ).toISOString()
-    const filtre = encodeURIComponent(`receivedDateTime ge ${depuis} and hasAttachments eq true`)
+    // Pas de filtre « hasAttachments » : une photo envoyée depuis la galerie du
+    // téléphone arrive souvent INTÉGRÉE au texte du mail, et Outlook considère
+    // alors que le mail n'a « pas de pièce jointe ». On regarde donc chaque mail.
+    const filtre = encodeURIComponent(`receivedDateTime ge ${depuis}`)
     const liste = await graph(
       `/me/mailFolders/inbox/messages?$filter=${filtre}&$orderby=receivedDateTime asc&$top=50&$select=id,subject,from,receivedDateTime,bodyPreview`,
       acces,
@@ -171,7 +175,8 @@ Deno.serve(async (req) => {
             nonPris.push(p.name)
             continue
           }
-          // Petites images intégrées au mail (logos, signatures) : ignorées.
+          // Petites images intégrées au mail (logos, signatures, icônes) : ignorées.
+          // Une vraie photo intégrée pèse bien plus que 40 Ko.
           if (t.type === 'image' && p.isInline && p.size < 40_000) continue
           if (fichiers.length >= MAX_FICHIERS) break
           const chemin = `${id}/${String(fichiers.length + 1).padStart(2, '0')}-origine.${t.ext}`
@@ -196,7 +201,7 @@ Deno.serve(async (req) => {
           await noter(
             nonPris.length
               ? `ignore : formats non pris (${nonPris.join(', ')})`.slice(0, 300)
-              : 'ignore : aucune pièce jointe utile',
+              : 'ignore : aucune pièce jointe ni photo',
           )
           bilan.ignores++
           continue
