@@ -1,7 +1,7 @@
 // Carpe Diem — Onglet équipe « Impressions » : les demandes envoyées par les
 // clients depuis /imprimer, déjà nettoyées. On vérifie, on retouche si besoin
 // et on imprime un seul PDF.
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
@@ -599,9 +599,11 @@ function Vignette({
   )
 }
 
+type Poignee = 'hg' | 'hd' | 'bg' | 'bd' | 'h' | 'b' | 'g' | 'd' | 'tout'
+
+/** Recadrage au doigt : on tire les coins ou les bords du cadre, ou on le déplace. */
 function FenetreRecadrage({
   url,
-  rotation,
   valeur,
   fermer,
   valider,
@@ -613,48 +615,99 @@ function FenetreRecadrage({
   valider: (r: Recadrage | null) => void
 }) {
   const [r, setR] = useState<Recadrage>(valeur)
-  const curseurs: { cle: keyof Recadrage; libelle: string }[] = [
-    { cle: 'haut', libelle: 'Haut' },
-    { cle: 'bas', libelle: 'Bas' },
-    { cle: 'gauche', libelle: 'Gauche' },
-    { cle: 'droite', libelle: 'Droite' },
-  ]
+  const zone = useRef<HTMLDivElement>(null)
+  const glisse = useRef<{ poignee: Poignee; x: number; y: number; depart: Recadrage } | null>(null)
+  const MIN = 10 // taille minimale gardée, en %
+
+  function commencer(poignee: Poignee, e: React.PointerEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+    ;(e.target as HTMLElement).setPointerCapture?.(e.pointerId)
+    glisse.current = { poignee, x: e.clientX, y: e.clientY, depart: r }
+  }
+
+  function bouger(e: React.PointerEvent) {
+    const g = glisse.current
+    const boite = zone.current?.getBoundingClientRect()
+    if (!g || !boite) return
+    const dx = ((e.clientX - g.x) / boite.width) * 100
+    const dy = ((e.clientY - g.y) / boite.height) * 100
+    const d = g.depart
+    const borne = (v: number, max: number) => Math.min(max, Math.max(0, v))
+    const n = { ...d }
+    const p = g.poignee
+    if (p === 'tout') {
+      const mx = borne(d.gauche + dx, d.gauche + d.droite) - d.gauche
+      const my = borne(d.haut + dy, d.haut + d.bas) - d.haut
+      n.gauche = d.gauche + mx
+      n.droite = d.droite - mx
+      n.haut = d.haut + my
+      n.bas = d.bas - my
+    } else {
+      if (p === 'h' || p === 'hg' || p === 'hd') n.haut = borne(d.haut + dy, 100 - d.bas - MIN)
+      if (p === 'b' || p === 'bg' || p === 'bd') n.bas = borne(d.bas - dy, 100 - d.haut - MIN)
+      if (p === 'g' || p === 'hg' || p === 'bg') n.gauche = borne(d.gauche + dx, 100 - d.droite - MIN)
+      if (p === 'd' || p === 'hd' || p === 'bd') n.droite = borne(d.droite - dx, 100 - d.gauche - MIN)
+    }
+    const arrondi = (v: number) => Math.round(v * 10) / 10
+    setR({ haut: arrondi(n.haut), bas: arrondi(n.bas), gauche: arrondi(n.gauche), droite: arrondi(n.droite) })
+  }
+
+  const finir = () => {
+    glisse.current = null
+  }
+
+  const coin = 'absolute w-7 h-7 rounded-full bg-white border-2 border-havane shadow touch-none'
+  const bord = 'absolute bg-white border-2 border-havane rounded-full shadow touch-none'
+
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 flex items-end sm:items-center justify-center p-3">
+    <div className="fixed inset-0 z-50 bg-black/80 flex items-end sm:items-center justify-center p-3">
       <div className="bg-white rounded-2xl w-full max-w-md p-4 space-y-3 max-h-[95vh] overflow-auto">
         <div className="font-semibold text-havane">Recadrer la page</div>
-        <p className="text-xs text-encre/60">Le recadrage s'applique avant la rotation.</p>
-        <div className="relative bg-gray-100 rounded-lg flex items-center justify-center h-72 overflow-hidden">
-          <div style={{ transform: `rotate(${rotation}deg)` }} className="relative">
-            <img src={url} alt="" className="max-h-72 max-w-full object-contain block" />
+        <p className="text-xs text-encre/60">Tirez les ronds ou les bords. Touchez l'intérieur du cadre pour le déplacer.</p>
+        <div className="flex justify-center bg-gray-100 rounded-lg p-4 select-none">
+          <div
+            ref={zone}
+            className="relative touch-none"
+            onPointerMove={bouger}
+            onPointerUp={finir}
+            onPointerCancel={finir}
+          >
+            <img src={url} alt="" draggable={false} className="max-h-[55vh] max-w-full object-contain block" />
             {/* zones coupées assombries */}
-            <div className="absolute inset-x-0 top-0 bg-corail/40" style={{ height: `${r.haut}%` }} />
-            <div className="absolute inset-x-0 bottom-0 bg-corail/40" style={{ height: `${r.bas}%` }} />
-            <div className="absolute inset-y-0 left-0 bg-corail/40" style={{ width: `${r.gauche}%` }} />
-            <div className="absolute inset-y-0 right-0 bg-corail/40" style={{ width: `${r.droite}%` }} />
+            <div className="absolute inset-x-0 top-0 bg-black/55" style={{ height: `${r.haut}%` }} />
+            <div className="absolute inset-x-0 bottom-0 bg-black/55" style={{ height: `${r.bas}%` }} />
+            <div
+              className="absolute left-0 bg-black/55"
+              style={{ top: `${r.haut}%`, bottom: `${r.bas}%`, width: `${r.gauche}%` }}
+            />
+            <div
+              className="absolute right-0 bg-black/55"
+              style={{ top: `${r.haut}%`, bottom: `${r.bas}%`, width: `${r.droite}%` }}
+            />
+            {/* cadre */}
+            <div
+              className="absolute border-2 border-white outline outline-1 outline-havane cursor-move touch-none"
+              style={{ top: `${r.haut}%`, bottom: `${r.bas}%`, left: `${r.gauche}%`, right: `${r.droite}%` }}
+              onPointerDown={(e) => commencer('tout', e)}
+            >
+              <div className={`${bord} left-1/2 -top-1.5 w-12 h-3 -ml-6`} onPointerDown={(e) => commencer('h', e)} />
+              <div className={`${bord} left-1/2 -bottom-1.5 w-12 h-3 -ml-6`} onPointerDown={(e) => commencer('b', e)} />
+              <div className={`${bord} top-1/2 -left-1.5 h-12 w-3 -mt-6`} onPointerDown={(e) => commencer('g', e)} />
+              <div className={`${bord} top-1/2 -right-1.5 h-12 w-3 -mt-6`} onPointerDown={(e) => commencer('d', e)} />
+              <div className={`${coin} left-0 top-0`} style={{ transform: 'translate(-50%,-50%)' }} onPointerDown={(e) => commencer('hg', e)} />
+              <div className={`${coin} right-0 top-0`} style={{ transform: 'translate(50%,-50%)' }} onPointerDown={(e) => commencer('hd', e)} />
+              <div className={`${coin} left-0 bottom-0`} style={{ transform: 'translate(-50%,50%)' }} onPointerDown={(e) => commencer('bg', e)} />
+              <div className={`${coin} right-0 bottom-0`} style={{ transform: 'translate(50%,50%)' }} onPointerDown={(e) => commencer('bd', e)} />
+            </div>
           </div>
         </div>
-        {curseurs.map(({ cle, libelle }) => (
-          <label key={cle} className="flex items-center gap-3 text-sm">
-            <span className="w-14">{libelle}</span>
-            <input
-              type="range"
-              min={0}
-              max={45}
-              step={0.5}
-              value={r[cle]}
-              onChange={(e) => setR({ ...r, [cle]: Number(e.target.value) })}
-              className="flex-1"
-            />
-            <span className="w-10 text-right text-encre/60">{r[cle]} %</span>
-          </label>
-        ))}
         <div className="flex gap-2 pt-1">
           <button onClick={() => valider(null)} className="flex-1 bg-gray-100 rounded-xl py-2.5 text-sm">
-            Annuler le recadrage
+            Tout garder
           </button>
           <button onClick={fermer} className="flex-1 bg-gray-100 rounded-xl py-2.5 text-sm">
-            Fermer
+            Annuler
           </button>
           <button onClick={() => valider(r)} className="flex-1 bg-havane text-white rounded-xl py-2.5 text-sm font-semibold">
             Valider

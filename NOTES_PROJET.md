@@ -2,7 +2,7 @@
 
 > Fiche à lire en premier dans toute nouvelle conversation avec Claude.
 > Elle est mise à jour à chaque séance de travail.
-> Dernière mise à jour : 27 novembre 2026.
+> Dernière mise à jour : 30 novembre 2026.
 
 ## Où sont les choses
 
@@ -106,6 +106,8 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
 - Effacement : demandes + fichiers de plus de **7 jours** supprimés à l'ouverture de l'onglet.
 - Base : migration `0033_impressions.sql` — table `impressions_demandes`, bucket privé `impressions` (JPEG/PDF, 15 Mo), anonymes = dépôt seul (jamais de lecture), équipe = lecture/modif/suppression ; trigger `notifier_push_impressions` (notification « 🖨️ Impression à faire », ouvre `/impressions`). La fonction push déployée s'appelle **`smart-worker`** (le dossier du dépôt s'appelle `notifier-push`) ; version 4 (27 nov.) gère `impressions_demandes`. Droits vérifiés le 27 nov. (anonyme : dépôt OK, aucune lecture, rien ailleurs).
 - Adresse client : https://carpedieminterne.vercel.app/imprimer
+- **Recadrage des captures d'applis (30 nov.)** : `couperInterfaceApp()` dans `traitement.ts` (captures d'écran seulement, fond clair) — coupe au-delà des fines lignes de séparation grises (haut < 40 %, bas > 60 %), efface en blanc les boutons « pilule » foncés à coins arrondis (« Assistant IA », nom du fichier), enlève la barre d'outils du bas (≥ 4 groupes d'icônes sur > 60 % de la largeur, sous 70 % de la hauteur) et la petite poignée au-dessus. Testé sur une capture Acrobat (WhatsApp → PDF) et sur un faux document (en-tête de tableau noir carré et numéro de page conservés). Limite connue : un lien d'interface juste sous les barres (« Consignes d'utilisation de l'IA ») peut rester.
+  - Recadrage manuel : cadre à tirer au doigt (coins, bords, déplacement) à la place des 4 curseurs.
 - **Mails d'impression (27 nov. soir)** : boîte **Outlook** (compte Microsoft personnel) qui ne reçoit que des impressions (+ mails ChatGPT, ignorés). Migration `0034_impressions_mails.sql` : colonne `source` ('page' | 'mail', les anonymes ne peuvent créer que 'page'), bucket élargi (PNG, WebP, HEIC, 25 Mo), tables `outlook_connexion` (jeton Microsoft, aucune règle RLS = invisible depuis l'appli), `outlook_connexion_etats`, `impressions_mails` (mails déjà traités / réservés), **pg_cron** `impressions-releve-outlook` toutes les 2 min (seulement si une boîte est connectée), clé dans le coffre (`outlook_releve_cle`, lue par `outlook_cle_releve()`, service_role seulement).
   - Edge Functions (verify_jwt = false) : `outlook-connexion` (lien de connexion Microsoft pour les patrons, retour OAuth, état, relève à la demande, déconnexion) et `outlook-releve` (protégée par la clé ; Microsoft Graph **Mail.Read seulement**, boîte de réception, mails avec pièces jointes reçus après la connexion, 10 par relève ; PDF/images importés, autres formats signalés dans le message ; expéditeurs openai/chatgpt/microsoft exclus). Secrets à créer : `MS_CLIENT_ID`, `MS_CLIENT_SECRET` (application enregistrée sur portal.azure.com, comptes Microsoft personnels, adresse de retour `https://esfykhlnpvtkbrvthzep.supabase.co/functions/v1/outlook-connexion`).
   - Appli : encadré « 📧 Mails » dans Impressions clients (`src/components/ConnexionOutlook.tsx`) ; demandes mail marquées 📧 ; images `a_traiter` nettoyées à la 1re ouverture puis enregistrées (`NN.jpg`, l'original `NN-origine.ext` gardé pour changer de mode N&B / Couleur / Brut) ; formats illisibles (HEIC sur Android/PC) signalés « à imprimer depuis le mail ».

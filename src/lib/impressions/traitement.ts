@@ -158,6 +158,172 @@ export function couperBarresTelephone(img: Img): Img {
   return rogner(img, 0, haut, img.width, img.height - haut - bas)
 }
 
+// ───────────────────────── interface d'une appli dans une capture ─────────────────────────
+
+type Composant = { x0: number; y0: number; x1: number; y1: number; n: number }
+
+/** Zones d'un seul tenant (4-voisinage) parmi les pixels où masque = 1. */
+function composants(masque: Uint8Array, W: number, H: number): Composant[] {
+  const vu = new Uint8Array(W * H)
+  const res: Composant[] = []
+  const pile: number[] = []
+  for (let d = 0; d < W * H; d++) {
+    if (!masque[d] || vu[d]) continue
+    const c = { x0: W, y0: H, x1: 0, y1: 0, n: 0 }
+    vu[d] = 1
+    pile.push(d)
+    while (pile.length) {
+      const p = pile.pop()!
+      const x = p % W, y = (p - x) / W
+      c.n++
+      if (x < c.x0) c.x0 = x
+      if (x > c.x1) c.x1 = x
+      if (y < c.y0) c.y0 = y
+      if (y > c.y1) c.y1 = y
+      if (x > 0 && masque[p - 1] && !vu[p - 1]) { vu[p - 1] = 1; pile.push(p - 1) }
+      if (x < W - 1 && masque[p + 1] && !vu[p + 1]) { vu[p + 1] = 1; pile.push(p + 1) }
+      if (y > 0 && masque[p - W] && !vu[p - W]) { vu[p - W] = 1; pile.push(p - W) }
+      if (y < H - 1 && masque[p + W] && !vu[p + W]) { vu[p + W] = 1; pile.push(p + W) }
+    }
+    res.push(c)
+  }
+  return res
+}
+
+/**
+ * Capture d'écran d'un document ouvert dans une appli (lecteur PDF, WhatsApp,
+ * mail…) : on enlève ce qui appartient à l'appli et pas au document.
+ *   1. Fines lignes de séparation grises en haut (sous les barres de l'appli)
+ *      et en bas : on coupe au-delà.
+ *   2. Boutons « pilule » foncés posés sur la page (« Assistant IA »,
+ *      nom du fichier…) : effacés en blanc.
+ *   3. Barre d'outils du bas (rangée d'icônes réparties sur la largeur) et
+ *      petits éléments isolés sous le document : coupés.
+ * Les seuils sont prudents : dans le doute, on ne touche à rien (l'équipe
+ * peut toujours recadrer à la main).
+ */
+export function couperInterfaceApp(img: Img): Img {
+  // Analyse sur une version réduite, découpe sur l'image d'origine.
+  const petite = reduire(img, 900)
+  const W = petite.width, H = petite.height
+  const ech = img.height / H
+  const g = niveauxDeGris(petite)
+  // Fond clair seulement (le mode sombre est traité plus tard).
+  let moy = 0
+  for (let i = 0; i < g.length; i++) moy += g[i]
+  if (moy / g.length < 170) return img
+
+  // 1. Lignes de séparation : rangée gris clair sur ≥ 45 % de la largeur,
+  //    épaisseur ≤ 4 px, entourée de rangées presque blanches.
+  const estSeparateur = (y: number) => {
+    let gris = 0
+    for (let x = 0; x < W; x++) { const v = g[y * W + x]; if (v >= 165 && v <= 248) gris++ }
+    return gris / W >= 0.45
+  }
+  const presqueBlanche = (y: number) => {
+    let n = 0
+    for (let x = 0; x < W; x++) if (g[y * W + x] < 235) n++
+    return n / W < 0.2
+  }
+  const separateurs: number[] = []
+  for (let y = 2; y < H - 6; y++) {
+    if (!estSeparateur(y) || estSeparateur(y - 1)) continue
+    let e = 1
+    while (e < 6 && y + e < H && estSeparateur(y + e)) e++
+    if (e <= 4 && presqueBlanche(y - 2) && presqueBlanche(Math.min(H - 1, y + e + 1))) separateurs.push(y + e)
+  }
+  let haut = 0, bas = H
+  for (const s of separateurs) if (s < H * 0.4) haut = Math.max(haut, s + 1)
+  for (const s of separateurs) if (s > H * 0.6) bas = Math.min(bas, s - 2)
+
+  // 2. Pilules foncées (boutons) : zone foncée pleine, plus large que haute,
+  //    coins arrondis (les coins du cadre restent clairs).
+  const fonce = new Uint8Array(W * H)
+  for (let i = 0; i < g.length; i++) fonce[i] = g[i] < 90 ? 1 : 0
+  const blocs = composants(fonce, W, H)
+  const effaces: Composant[] = []
+  for (const c of blocs) {
+    const w = c.x1 - c.x0 + 1, h = c.y1 - c.y0 + 1
+    if (h < H * 0.015 || h > H * 0.09 || w < W * 0.12 || w > W * 0.75 || w < h * 1.8) continue
+    if (c.n / (w * h) < 0.55) continue // pas assez plein (texte, dessin)
+    const coin = (x: number, y: number) => g[y * W + x] > 150
+    const coinsClairs = [coin(c.x0, c.y0), coin(c.x1, c.y0), coin(c.x0, c.y1), coin(c.x1, c.y1)].filter(Boolean).length
+    if (coinsClairs < 3) continue // coins carrés : sans doute un vrai bandeau du document
+    effaces.push(c)
+  }
+
+  // 3. Blocs de contenu (séparés par des bandes blanches) entre haut et bas.
+  const dansEfface = (x: number, y: number) =>
+    effaces.some((c) => x >= c.x0 - 3 && x <= c.x1 + 3 && y >= c.y0 - 3 && y <= c.y1 + 3)
+  const encreLigne = (y: number) => {
+    let n = 0
+    for (let x = 0; x < W; x++) if (g[y * W + x] < 200 && !dansEfface(x, y)) n++
+    return n
+  }
+  const lignes: number[] = []
+  for (let y = haut; y < bas; y++) lignes.push(encreLigne(y))
+  type Bloc = { y0: number; y1: number }
+  const blocsLignes: Bloc[] = []
+  const ecartMin = Math.max(4, Math.round(H * 0.012))
+  let debut = -1, blanc = 0
+  lignes.forEach((n, i) => {
+    const y = haut + i
+    if (n > 0) {
+      if (debut < 0) debut = y
+      blanc = 0
+    } else if (debut >= 0) {
+      blanc++
+      if (blanc >= ecartMin) { blocsLignes.push({ y0: debut, y1: y - blanc }); debut = -1; blanc = 0 }
+    }
+  })
+  if (debut >= 0) blocsLignes.push({ y0: debut, y1: bas - 1 - blanc })
+
+  // Barre d'outils : dernier bloc bas, peu haut, ≥ 4 groupes répartis sur la largeur.
+  const estBarreOutils = (b: Bloc) => {
+    const h = b.y1 - b.y0 + 1
+    if (h > H * 0.13 || b.y0 < H * 0.7) return false
+    const colonnes = new Uint8Array(W)
+    for (let y = b.y0; y <= b.y1; y++) for (let x = 0; x < W; x++) if (g[y * W + x] < 200 && !dansEfface(x, y)) colonnes[x] = 1
+    let groupes = 0, premier = -1, dernier = -1, vide = 99
+    for (let x = 0; x < W; x++) {
+      if (colonnes[x]) {
+        if (vide >= W * 0.02) groupes++
+        if (premier < 0) premier = x
+        dernier = x
+        vide = 0
+      } else vide++
+    }
+    return groupes >= 4 && dernier - premier > W * 0.6
+  }
+  let finContenu = bas
+  if (blocsLignes.length > 1 && estBarreOutils(blocsLignes[blocsLignes.length - 1])) {
+    blocsLignes.pop()
+    // Petite poignée (« ︵ ») juste au-dessus de la barre d'outils.
+    const d = blocsLignes[blocsLignes.length - 1]
+    const largeur = (() => {
+      let x0 = W, x1 = 0
+      for (let y = d.y0; y <= d.y1; y++) for (let x = 0; x < W; x++) if (g[y * W + x] < 200 && !dansEfface(x, y)) { if (x < x0) x0 = x; if (x > x1) x1 = x }
+      return x1 - x0
+    })()
+    if (blocsLignes.length > 1 && d.y1 - d.y0 < H * 0.015 && largeur < W * 0.15) blocsLignes.pop()
+    finContenu = Math.min(bas, blocsLignes[blocsLignes.length - 1].y1 + Math.round(H * 0.02))
+  }
+
+  if (!effaces.length && haut === 0 && finContenu >= H) return img
+
+  // Application sur l'image d'origine.
+  const sortie: Img = { data: new Uint8ClampedArray(img.data), width: img.width, height: img.height }
+  for (const c of effaces) {
+    const x0 = Math.max(0, Math.floor((c.x0 - 3) * ech)), x1 = Math.min(img.width - 1, Math.ceil((c.x1 + 3) * ech))
+    const y0 = Math.max(0, Math.floor((c.y0 - 3) * ech)), y1 = Math.min(img.height - 1, Math.ceil((c.y1 + 3) * ech))
+    for (let y = y0; y <= y1; y++) sortie.data.fill(255, (y * img.width + x0) * 4, (y * img.width + x1 + 1) * 4)
+  }
+  const y0 = Math.round(haut * ech)
+  const y1 = Math.min(img.height, Math.round(Math.min(bas, finContenu) * ech))
+  if (y1 - y0 < img.height * 0.2) return img // découpe suspecte : on n'y touche pas
+  return rogner(sortie, 0, y0, img.width, y1 - y0)
+}
+
 // ───────────────────────── repérage d'une feuille photographiée ─────────────────────────
 
 function seuilOtsu(g: Float32Array): number {
@@ -430,7 +596,7 @@ export function traiterImg(
   let feuille = false
   if (options.mode !== 'original') {
     if (options.capture) {
-      travail = couperBarresTelephone(travail)
+      travail = couperInterfaceApp(couperBarresTelephone(travail))
     } else {
       const coins = trouverFeuille(travail)
       if (coins) { travail = redresser(travail, coins); feuille = true }
