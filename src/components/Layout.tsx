@@ -1,16 +1,17 @@
 import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import { BARRE, outil } from '../lib/menu'
+import { useImpressionsEnAttente } from '../lib/impressions/compteur'
 
 const tabs = [
   { to: '/', label: 'Accueil', icon: '🏠', end: true },
-  { to: '/releve', label: 'Relève', icon: '📋' },
-  { to: '/colis', label: 'Colis', icon: '📦' },
-  { to: '/planning', label: 'Planning', icon: '🗓️' },
-  { to: '/plus', label: 'Plus', icon: '➕' },
+  ...BARRE.map((to) => ({ to, label: outil(to).court, icon: outil(to).icon, end: false })),
+  { to: '/plus', label: 'Plus', icon: '➕', end: false },
 ]
 
 export default function Layout() {
   const { profile, signOut } = useAuth()
+  const aImprimer = useImpressionsEnAttente()
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -41,12 +42,19 @@ export default function Layout() {
             to={tab.to}
             end={tab.end}
             className={({ isActive }) =>
-              `flex-1 flex flex-col items-center gap-0.5 py-2 text-[10px] leading-tight font-medium px-0.5 ${
+              `flex-1 flex flex-col items-center gap-0.5 py-2 text-[11px] leading-tight font-medium px-0.5 ${
                 isActive ? 'text-havane' : 'text-encre/50'
               }`
             }
           >
-            <span className="text-lg leading-none">{tab.icon}</span>
+            <span className="relative text-lg leading-none">
+              {tab.icon}
+              {tab.to === '/impressions' && aImprimer > 0 && (
+                <span className="absolute -top-1.5 -right-3 min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-corail text-white text-[10px] leading-[1.1rem] text-center font-semibold">
+                  {aImprimer > 99 ? '99+' : aImprimer}
+                </span>
+              )}
+            </span>
             {tab.label}
           </NavLink>
         ))}

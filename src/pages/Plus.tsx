@@ -1,34 +1,21 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
+import { ACCUEIL, BARRE, OUTILS } from '../lib/menu'
 import { activerNotifications, desactiverNotifications, notificationsSupportees } from '../lib/push'
 
-const modules = [
-  { to: '/panier', label: 'Panier cave (scan cigares)', icon: '🛒', patron: false },
-  { to: '/impressions', label: 'Impressions clients', icon: '🖨️', patron: false },
-  { to: '/marche', label: 'Marchés (ventes hors tabac)', icon: '🧺', patron: false },
-  { to: '/commandes', label: 'Commandes fournisseurs', icon: '🚚', patron: false },
-  { to: '/fournisseurs', label: 'Fournisseurs', icon: '🏭', patron: false },
-  { to: '/factures', label: 'Factures', icon: '🧾', patron: true },
-  { to: '/etiquettes', label: 'Étiquettes prix', icon: '🏷️', patron: false },
-  { to: '/stock', label: 'Stock & rangement', icon: '🗂️', patron: false },
-  { to: '/contacts', label: 'Carnet téléphonique', icon: '📞', patron: false },
-  { to: '/demandes', label: 'Demandes clients', icon: '💬', patron: false },
-  { to: '/avoirs', label: 'Avoirs & échanges', icon: '🔄', patron: false },
-  { to: '/booster', label: 'Produits à booster', icon: '🚀', patron: false },
-  { to: '/actus', label: 'Actus & nouveautés', icon: '📰', patron: false },
-  { to: '/equipe', label: 'Équipe', icon: '👥', patron: true },
-]
 
 export default function Plus() {
   const { estPatron } = useAuth()
-  const visibles = modules.filter((m) => !m.patron || estPatron)
+  // Les outils déjà sur l'accueil / dans la barre du bas ne sont pas répétés ici.
+  const enAvant = new Set([...ACCUEIL, ...BARRE])
+  const visibles = OUTILS.filter((m) => !enAvant.has(m.to) && (!m.patron || estPatron))
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-lg font-semibold text-havane">Plus</h1>
-        <p className="text-sm text-encre/60">Les autres outils du magasin.</p>
+        <p className="text-sm text-encre/60">Tous les autres outils du magasin.</p>
       </div>
 
       <NotificationsCard />
