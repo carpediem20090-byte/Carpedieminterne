@@ -7,7 +7,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import {
   BUCKET_IMPRESSIONS,
-  DUREE_CONSERVATION_JOURS,
+  DUREE_CONSERVATION_HEURES,
   empreinteFichier,
   reperesDoublons,
   type DemandeImpression,
@@ -32,9 +32,9 @@ function depuis(date: string) {
   return new Date(date).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })
 }
 
-/** Efface les demandes de plus de 7 jours (et leurs fichiers). */
+/** Efface les demandes de plus de 48 h (et leurs fichiers). Le relais mail le fait aussi toutes les 2 min. */
 async function nettoyerAnciennes() {
-  const limite = new Date(Date.now() - DUREE_CONSERVATION_JOURS * 86400000).toISOString()
+  const limite = new Date(Date.now() - DUREE_CONSERVATION_HEURES * 3600000).toISOString()
   const { data } = await supabase.from('impressions_demandes').select('id, fichiers').lt('cree_le', limite)
   for (const d of (data ?? []) as Pick<DemandeImpression, 'id' | 'fichiers'>[]) {
     await supprimerDemande(d)
@@ -98,7 +98,7 @@ export default function Impressions() {
         <h1 className="text-lg font-semibold text-havane">🖨️ Impressions clients</h1>
         <p className="text-sm text-encre/60">
           Envoyées par les clients avec le QR code ou leur lien. Effacées automatiquement après{' '}
-          {DUREE_CONSERVATION_JOURS} jours.
+          {DUREE_CONSERVATION_HEURES} heures.
         </p>
       </div>
 

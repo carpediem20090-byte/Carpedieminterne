@@ -11,6 +11,7 @@
 //   Word (.doc, .docx, .odt, .rtf) → converti en PDF par Microsoft (OneDrive).
 //   Autres fichiers (Excel…) → signalés dans le message de la demande.
 // Lit la boîte de réception ET le courrier indésirable (signalé « ⚠️ spams »).
+// Efface aussi les demandes de plus de 48 h (et leurs fichiers).
 // Plusieurs mails d'une même adresse (pas encore imprimés, moins de 6 h) sont
 // regroupés dans une seule demande.
 // Mails de ChatGPT / Microsoft ignorés. Chaque mail n'est traité qu'une fois.
@@ -32,6 +33,7 @@ const EXCLUS = ['openai.com', 'chatgpt.com', 'microsoft.com', 'microsoftonline.c
 const MAX_MAILS_PAR_RELEVE = 10
 const MAX_FICHIERS = 60
 const FENETRE_REGROUPEMENT = 6 * 3600 * 1000 // 6 h
+const CONSERVATION = 48 * 3600 * 1000 // demandes et fichiers effacés au bout de 48 h
 
 function decodeBase64(b64: string): Uint8Array<ArrayBuffer> {
   const binaire = atob(b64)
@@ -114,11 +116,30 @@ async function graph(chemin: string, jeton: string) {
   return r.json()
 }
 
+/** Efface les demandes d'impression de plus de 48 h et leurs fichiers (toutes sources). */
+async function nettoyerAnciennes() {
+  const limite = new Date(Date.now() - CONSERVATION).toISOString()
+  const { data } = await admin.from('impressions_demandes').select('id, fichiers').lt('cree_le', limite).limit(50)
+  for (const d of (data ?? []) as { id: string; fichiers: { chemin: string; original?: string }[] }[]) {
+    const chemins = d.fichiers.flatMap((f) => (f.original && f.original !== f.chemin ? [f.chemin, f.original] : [f.chemin]))
+    // Tout ce qui est rangé dans le dossier de la demande (versions nettoyées comprises).
+    const { data: liste } = await admin.storage.from('impressions').list(d.id, { limit: 1000 })
+    for (const o of liste ?? []) chemins.push(`${d.id}/${o.name}`)
+    if (chemins.length) await admin.storage.from('impressions').remove([...new Set(chemins)])
+    await admin.from('impressions_demandes').delete().eq('id', d.id)
+  }
+  // Journal des mails traités : gardé une semaine (suffit pour ne jamais réimporter).
+  await admin.from('impressions_mails').delete().lt('traite_le', new Date(Date.now() - 7 * 86400000).toISOString())
+}
+
 Deno.serve(async (req) => {
   const { data: cle } = await admin.rpc('outlook_cle_releve')
   if (!cle || req.headers.get('x-cle-releve') !== cle) {
     return new Response(JSON.stringify({ erreur: 'Accès refusé' }), { status: 401 })
   }
+
+  // Effacement automatique au bout de 48 h (même si personne n'ouvre l'appli).
+  await nettoyerAnciennes().catch((e) => console.error('Nettoyage', e))
 
   const { data: connexion } = await admin.from('outlook_connexion').select('*').maybeSingle()
   if (!connexion) return Response.json({ importes: 0, message: 'Aucune boîte connectée' })

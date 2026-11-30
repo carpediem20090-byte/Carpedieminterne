@@ -3,7 +3,8 @@ import { supabase } from '../supabase'
 import type { ModeImpression } from './traitement'
 
 export const BUCKET_IMPRESSIONS = 'impressions'
-export const DUREE_CONSERVATION_JOURS = 7
+/** Les demandes et leurs fichiers sont effacés 48 h après leur arrivée. */
+export const DUREE_CONSERVATION_HEURES = 48
 export const MAX_FICHIERS = 60
 export const MAX_TAILLE_PDF = 15 * 1024 * 1024
 
