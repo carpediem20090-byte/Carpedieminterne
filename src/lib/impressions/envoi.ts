@@ -9,7 +9,7 @@ export const MAX_TAILLE_PDF = 15 * 1024 * 1024
 
 export type FichierDemande = {
   chemin: string
-  type: 'image' | 'pdf'
+  type: 'image' | 'pdf' | 'word'
   mode: ModeImpression | null // null pour un PDF
   encre: number | null // part d'encre de la page (images)
   nom: string
@@ -17,6 +17,8 @@ export type FichierDemande = {
   hauteur?: number
   a_traiter?: boolean // image reçue par mail, pas encore nettoyée
   empreinte?: string // SHA-256 du fichier d'origine : repère les doublons
+  a_convertir?: boolean // fichier Word pas encore converti en PDF
+  converti?: boolean // PDF obtenu à partir d'un fichier Word (original = le Word)
   original?: string // pièce jointe d'origine (mail), pour changer de mode
   illisible?: boolean // format que le navigateur ne sait pas ouvrir (ex. HEIC)
 }
@@ -40,7 +42,7 @@ export type DemandeImpression = {
 
 export type ElementAEnvoyer = {
   blob: Blob
-  type: 'image' | 'pdf'
+  type: 'image' | 'pdf' | 'word'
   mode: ModeImpression | null
   encre: number | null
   nom: string
@@ -48,6 +50,15 @@ export type ElementAEnvoyer = {
   hauteur?: number
   empreinte?: string
 }
+
+export const TYPES_WORD: Record<string, string> = {
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  odt: 'application/vnd.oasis.opendocument.text',
+  rtf: 'application/rtf',
+}
+export const estWord = (nom: string, type = '') =>
+  /\.(docx?|odt|rtf)$/i.test(nom) || Object.values(TYPES_WORD).includes(type)
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -86,9 +97,12 @@ export async function envoyerDemande(
   surProgression(0, elements.length)
   for (let i = 0; i < elements.length; i++) {
     const e = elements[i]
-    const ext = e.type === 'pdf' ? 'pdf' : 'jpg'
-    const chemin = `${id}/${String(i + 1).padStart(2, '0')}.${ext}`
-    await deposerAvecReprises(chemin, e.blob, e.type === 'pdf' ? 'application/pdf' : 'image/jpeg')
+    const ext =
+      e.type === 'pdf' ? 'pdf' : e.type === 'word' ? (e.nom.match(/\.(docx?|odt|rtf)$/i)?.[1] ?? 'docx').toLowerCase() : 'jpg'
+    const mime =
+      e.type === 'pdf' ? 'application/pdf' : e.type === 'image' ? 'image/jpeg' : TYPES_WORD[ext] ?? TYPES_WORD.docx
+    const chemin = `${id}/${String(i + 1).padStart(2, '0')}${e.type === 'word' ? '-origine' : ''}.${ext}`
+    await deposerAvecReprises(chemin, e.blob, mime)
     fichiers.push({
       chemin,
       type: e.type,
@@ -98,6 +112,7 @@ export async function envoyerDemande(
       largeur: e.largeur,
       hauteur: e.hauteur,
       empreinte: e.empreinte,
+      a_convertir: e.type === 'word' ? true : undefined,
     })
     surProgression(i + 1, elements.length)
   }

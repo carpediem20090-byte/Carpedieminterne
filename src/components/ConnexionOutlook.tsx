@@ -7,7 +7,7 @@ import { useAuth } from '../contexts/AuthContext'
 
 type Etat = {
   configure: boolean
-  connexion: { email: string | null; connecte_le: string; derniere_releve: string | null; derniere_erreur: string | null } | null
+  connexion: { email: string | null; connecte_le: string; derniere_releve: string | null; derniere_erreur: string | null; droits?: string | null } | null
 }
 
 async function appeler(action: string) {
@@ -138,7 +138,13 @@ export default function ConnexionOutlook({ apresReleve }: { apresReleve: () => v
                   </button>
                 )}
               </div>
-              {estPatron && c.derniere_erreur && (
+              {!c.derniere_erreur && !(c.droits ?? '').toLowerCase().includes('files') && (
+                <p className="bg-laiton/15 rounded-lg p-2">
+                  📝 Pour que les fichiers <strong>Word</strong> soient convertis en PDF tout seuls, un patron doit
+                  reconnecter la boîte une fois (Microsoft demandera une autorisation en plus).
+                </p>
+              )}
+              {estPatron && (c.derniere_erreur || !(c.droits ?? '').toLowerCase().includes('files')) && (
                 <button onClick={connecter} disabled={!!travail} className="w-full border border-havane text-havane rounded-lg py-2">
                   Reconnecter la boîte Outlook
                 </button>

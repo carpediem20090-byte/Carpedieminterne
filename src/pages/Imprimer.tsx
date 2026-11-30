@@ -4,11 +4,11 @@
 // de choix, tout est automatique.
 import { useEffect, useRef, useState } from 'react'
 import { traiterFichierImage, type ModeImpression, type PageTraitee } from '../lib/impressions/traitement'
-import { empreinteFichier, envoyerDemande, MAX_FICHIERS, MAX_TAILLE_PDF } from '../lib/impressions/envoi'
+import { empreinteFichier, envoyerDemande, estWord, MAX_FICHIERS, MAX_TAILLE_PDF } from '../lib/impressions/envoi'
 
 type Element =
   | { id: string; fichier: File; type: 'image'; etat: 'travail' | 'pret' | 'erreur'; page?: PageTraitee; empreinte?: string }
-  | { id: string; fichier: File; type: 'pdf'; etat: 'pret' | 'erreur'; erreur?: string; empreinte?: string }
+  | { id: string; fichier: File; type: 'pdf' | 'word'; etat: 'pret' | 'erreur'; erreur?: string; empreinte?: string }
 
 const CLE_CLIENT = 'cd_impression_client'
 
@@ -109,11 +109,12 @@ export default function Imprimer() {
       }
       if (empreinte) dejaLa.add(empreinte)
       const id = crypto.randomUUID()
-      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+      const sorte = f.type === 'application/pdf' || /\.pdf$/i.test(f.name) ? 'pdf' : estWord(f.name, f.type) ? 'word' : null
+      if (sorte) {
         nouveaux.push(
           f.size > MAX_TAILLE_PDF
-            ? { id, fichier: f, type: 'pdf', etat: 'erreur', erreur: 'Fichier trop lourd : montrez-le au comptoir.', empreinte }
-            : { id, fichier: f, type: 'pdf', etat: 'pret', empreinte }
+            ? { id, fichier: f, type: sorte, etat: 'erreur', erreur: 'Fichier trop lourd : montrez-le au comptoir.', empreinte }
+            : { id, fichier: f, type: sorte, etat: 'pret', empreinte }
         )
       } else if (f.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name)) {
         nouveaux.push({ id, fichier: f, type: 'image', etat: 'travail', empreinte })
@@ -161,8 +162,8 @@ export default function Imprimer() {
       await envoyerDemande(
         { nom, telephone, message, copies },
         prets.map((e) =>
-          e.type === 'pdf'
-            ? { blob: e.fichier, type: 'pdf' as const, mode: null, encre: null, nom: e.fichier.name, empreinte: e.empreinte }
+          e.type !== 'image'
+            ? { blob: e.fichier, type: e.type, mode: null, encre: null, nom: e.fichier.name, empreinte: e.empreinte }
             : {
                 blob: e.page!.blob,
                 type: 'image' as const,
@@ -212,7 +213,7 @@ export default function Imprimer() {
               ref={champFichiers}
               type="file"
               multiple
-              accept="image/*,application/pdf,.pdf"
+              accept="image/*,application/pdf,.pdf,.doc,.docx,.odt,.rtf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               className="hidden"
               onChange={(e) => ajouter(e.target.files)}
             />
@@ -221,7 +222,7 @@ export default function Imprimer() {
               <div className="space-y-4">
                 <p className="text-xl font-medium">Envoyez-nous ce que vous voulez imprimer.</p>
                 <p className="text-encre/70">
-                  Photos, captures d’écran ou fichiers PDF. On s’occupe du recadrage.
+                  Photos, captures d’écran, fichiers PDF ou Word. On s’occupe du recadrage.
                 </p>
                 <button
                   onClick={() => champFichiers.current?.click()}
@@ -240,8 +241,8 @@ export default function Imprimer() {
                     {elements.map((e, i) => (
                       <li key={e.id} className="bg-white rounded-2xl shadow-sm p-3 flex gap-3">
                         <div className="w-24 h-32 flex-none bg-gray-100 rounded-lg overflow-hidden flex items-center justify-center border border-gray-200">
-                          {e.type === 'pdf' ? (
-                            <span className="text-4xl">📄</span>
+                          {e.type !== 'image' ? (
+                            <span className="text-4xl">{e.type === 'word' ? '📝' : '📄'}</span>
                           ) : e.etat === 'travail' ? (
                             <span className="text-sm text-encre/60 text-center px-1">Préparation…</span>
                           ) : e.page ? (
@@ -257,9 +258,9 @@ export default function Imprimer() {
                               Retirer
                             </button>
                           </div>
-                          {e.type === 'pdf' && (
+                          {e.type !== 'image' && (
                             <p className="text-base text-encre/70 break-words">
-                              {e.etat === 'erreur' ? e.erreur : 'Fichier PDF'}
+                              {e.etat === 'erreur' ? e.erreur : e.type === 'word' ? 'Fichier Word' : 'Fichier PDF'}
                             </p>
                           )}
                           {e.type === 'image' && e.etat === 'erreur' && (

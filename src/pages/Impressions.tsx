@@ -352,6 +352,41 @@ function DetailDemande({
   }, [doublons.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
   const nbDoublons = doublons.filter((d) => d !== null).length
 
+  // Fichiers Word : convertis en PDF par Microsoft (fonction outlook-connexion).
+  const conversionLancee = useRef(false)
+  const [erreurWord, setErreurWord] = useState<string | null>(null)
+  useEffect(() => {
+    if (conversionLancee.current || !fichiers.some((f) => f.type === 'word')) return
+    conversionLancee.current = true
+    ;(async () => {
+      setTravail('Conversion du fichier Word en PDF…')
+      try {
+        const { data, error } = await supabase.functions.invoke('outlook-connexion', {
+          body: { action: 'convertir', demande_id: demande.id },
+        })
+        let message: string | null = null
+        if (error) {
+          message = error.message
+          try {
+            const corps = await (error as { context?: Response }).context?.json()
+            if (corps?.erreur) message = corps.erreur
+          } catch {
+            /* message par défaut */
+          }
+        } else if (data?.erreur) message = data.erreur
+        else if (data?.erreurs?.length) message = data.erreurs.join(' · ')
+        if (message) setErreurWord(message)
+        const { data: d } = await supabase.from('impressions_demandes').select('fichiers').eq('id', demande.id).maybeSingle()
+        if (d?.fichiers) {
+          setFichiers(d.fichiers as FichierDemande[])
+          setVersionUrls((v) => v + 1)
+        }
+      } finally {
+        setTravail(null)
+      }
+    })()
+  }, [demande.id, fichiers.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
   async function changerMode(i: number, mode: ModeImpression) {
     setTravail('Nouvelle version de la page…')
     setErreur(null)
@@ -391,7 +426,7 @@ function DetailDemande({
         const f = fichiers[i]
         const e = etat(i)
         if (e.retiree) continue
-        if (f.type === 'image' && (f.illisible || f.a_traiter || !/\.jpg$/i.test(f.chemin))) {
+        if (f.type === 'word' || (f.type === 'image' && (f.illisible || f.a_traiter || !/\.jpg$/i.test(f.chemin)))) {
           nonImprimables.push(f.nom || `page ${i + 1}`)
           continue
         }
@@ -466,6 +501,10 @@ function DetailDemande({
         <a href={`tel:${demande.telephone}`} className="text-sm text-havane underline">
           📞 {demande.telephone}
         </a>
+      )}
+
+      {erreurWord && (
+        <p className="bg-corail/10 text-corail rounded-xl p-3 text-sm">📝 Fichier Word non converti : {erreurWord}</p>
       )}
 
       {nbDoublons > 0 && (
@@ -616,9 +655,17 @@ function Vignette({
   return (
     <div className={`rounded-xl border p-2 space-y-2 ${etat.retiree ? 'opacity-40' : ''}`}>
       <div className="aspect-[3/4] bg-gray-50 rounded-lg overflow-hidden flex items-center justify-center relative">
-        {fichier.type === 'pdf' ? (
+        {fichier.type === 'word' ? (
+          <span className="text-center text-xs text-encre/60 px-2">
+            <span className="block text-4xl">📝</span>Word
+            <br />
+            (conversion en PDF…)
+          </span>
+        ) : fichier.type === 'pdf' ? (
           <a href={url} target="_blank" rel="noreferrer" className="text-center text-sm text-havane">
-            <div className="text-4xl">📄</div>PDF<br />(ouvrir)
+            <div className="text-4xl">📄</div>PDF{fichier.converti ? ' (depuis Word)' : ''}
+            <br />
+            (ouvrir)
           </a>
         ) : fichier.illisible ? (
           <span className="text-xs text-center text-corail px-2">

@@ -8,7 +8,8 @@
 //   PDF et images → déposés dans le bucket « impressions » et une demande est
 //   créée (source = 'mail'). Les images sont marquées « a_traiter » : l'appli
 //   les nettoie à la première ouverture.
-//   Autres fichiers (Word, Excel…) → signalés dans le message de la demande.
+//   Word (.doc, .docx, .odt, .rtf) → converti en PDF par Microsoft (OneDrive).
+//   Autres fichiers (Excel…) → signalés dans le message de la demande.
 // Lit la boîte de réception ET le courrier indésirable (signalé « ⚠️ spams »).
 // Plusieurs mails d'une même adresse (pas encore imprimés, moins de 6 h) sont
 // regroupés dans une seule demande.
@@ -58,7 +59,7 @@ type PieceJointe = {
 function typeFichier(
   nom: string,
   contentType: string | null,
-): { mime: string; ext: string; type: 'image' | 'pdf' } | null {
+): { mime: string; ext: string; type: 'image' | 'pdf' | 'word' } | null {
   const n = nom.toLowerCase()
   const c = (contentType ?? '').toLowerCase()
   if (n.endsWith('.pdf') || c === 'application/pdf') return { mime: 'application/pdf', ext: 'pdf', type: 'pdf' }
@@ -68,7 +69,43 @@ function typeFichier(
   if (n.endsWith('.webp') || c === 'image/webp') return { mime: 'image/webp', ext: 'webp', type: 'image' }
   if (/\.hei[cf]$/.test(n) || c === 'image/heic' || c === 'image/heif')
     return { mime: 'image/heic', ext: 'heic', type: 'image' }
+  // Word & co : convertis en PDF par Microsoft (voir wordEnPdf).
+  if (n.endsWith('.docx') || c === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+    return { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx', type: 'word' }
+  if (n.endsWith('.doc') || c === 'application/msword') return { mime: 'application/msword', ext: 'doc', type: 'word' }
+  if (n.endsWith('.odt') || c === 'application/vnd.oasis.opendocument.text')
+    return { mime: 'application/vnd.oasis.opendocument.text', ext: 'odt', type: 'word' }
+  if (n.endsWith('.rtf') || c === 'application/rtf' || c === 'text/rtf') return { mime: 'application/rtf', ext: 'rtf', type: 'word' }
   return null
+}
+
+/**
+ * Conversion Word → PDF par Microsoft : le fichier est déposé dans le dossier
+ * privé de l'appli sur le OneDrive de la boîte, converti, puis effacé.
+ * Demande l'autorisation Files.ReadWrite.AppFolder (accordée en reconnectant
+ * la boîte depuis l'appli).
+ */
+async function wordEnPdf(acces: string, octets: Uint8Array<ArrayBuffer>, nom: string): Promise<Uint8Array<ArrayBuffer>> {
+  const nomFichier = `${crypto.randomUUID()}-${nom.replace(/[^\w.\-]+/g, '_')}`
+  const depot = await fetch(`${GRAPH}/me/drive/special/approot:/${encodeURIComponent(nomFichier)}:/content`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${acces}`, 'Content-Type': 'application/octet-stream' },
+    body: octets,
+  })
+  if (!depot.ok) throw new Error(`OneDrive ${depot.status} : ${(await depot.text()).slice(0, 150)}`)
+  const element = await depot.json()
+  try {
+    const r = await fetch(`${GRAPH}/me/drive/items/${element.id}/content?format=pdf`, {
+      headers: { Authorization: `Bearer ${acces}` },
+    })
+    if (!r.ok) throw new Error(`Conversion PDF ${r.status} : ${(await r.text()).slice(0, 150)}`)
+    return new Uint8Array(await r.arrayBuffer())
+  } finally {
+    await fetch(`${GRAPH}/me/drive/items/${element.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${acces}` },
+    }).catch(() => null)
+  }
 }
 
 async function graph(chemin: string, jeton: string) {
@@ -110,6 +147,27 @@ Deno.serve(async (req) => {
       await admin.from('outlook_connexion').update({ refresh_token: jetons.refresh_token }).eq('id', 1)
     }
     const acces = jetons.access_token as string
+
+    // Jeton pour la conversion Word (OneDrive), demandé seulement si besoin.
+    // Échoue tant que la boîte n'a pas été reconnectée avec ce droit.
+    let jetonFichiers: string | null | undefined
+    const accesFichiers = async () => {
+      if (jetonFichiers !== undefined) return jetonFichiers
+      const rf = await fetch(`${MICROSOFT}/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: MS_CLIENT_ID,
+          client_secret: MS_CLIENT_SECRET,
+          refresh_token: jetons.refresh_token ?? connexion.refresh_token,
+          grant_type: 'refresh_token',
+          scope: 'offline_access Files.ReadWrite.AppFolder',
+        }),
+      })
+      const jf = await rf.json().catch(() => ({}))
+      jetonFichiers = rf.ok && jf.access_token ? (jf.access_token as string) : null
+      return jetonFichiers
+    }
 
     // 2. Mails avec pièces jointes reçus depuis la connexion (3 jours max en arrière).
     const depuis = new Date(
@@ -225,15 +283,42 @@ Deno.serve(async (req) => {
             nonPris.push(`${p.name} (${error.message})`)
             continue
           }
+          const base = {
+            nom: (p.name ?? '').slice(0, 80),
+            // Empreinte du fichier : l'appli signale les doublons (même fichier envoyé 2 fois).
+            empreinte: await empreinte(octets),
+          }
+          if (t.type === 'word') {
+            // Conversion en PDF tout de suite si possible ; sinon l'appli
+            // réessaiera à l'ouverture de la demande.
+            let converti: string | null = null
+            const jf = await accesFichiers()
+            if (jf) {
+              try {
+                const pdf = await wordEnPdf(jf, octets, p.name ?? 'document')
+                const cheminPdf = `${id}/${String(deja + fichiers.length + 1).padStart(2, '0')}.pdf`
+                const { error: e2 } = await admin.storage
+                  .from('impressions')
+                  .upload(cheminPdf, pdf, { contentType: 'application/pdf', upsert: true })
+                if (!e2) converti = cheminPdf
+              } catch (e) {
+                console.error('Conversion Word', e)
+              }
+            }
+            fichiers.push(
+              converti
+                ? { ...base, chemin: converti, type: 'pdf', mode: null, encre: null, original: chemin, converti: true }
+                : { ...base, chemin, type: 'word', mode: null, encre: null, a_convertir: true },
+            )
+            continue
+          }
           fichiers.push({
+            ...base,
             chemin,
             type: t.type,
             mode: null,
             encre: null,
-            nom: (p.name ?? '').slice(0, 80),
             a_traiter: t.type === 'image',
-            // Empreinte du fichier : l'appli signale les doublons (même fichier envoyé 2 fois).
-            empreinte: await empreinte(octets),
           })
         }
 
