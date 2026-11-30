@@ -5,7 +5,7 @@ import {
   type Article, etiquetteSVG, genererPDF, setArticlesColores, chargerPolices, codeOk, complet, manques, estCigare,
   FORCES, FCOL, RAYON_CIGARES,
 } from '../lib/etiquettes/dessin'
-import { Scanner, norm, upcEversA, sansZeros, chercherProduits, nomProduit, bip } from './PanierCave'
+import { Scanner, norm, upcEversA, sansZeros, chercherProduits, nomProduit, bip, indexerProduit } from './PanierCave'
 import { lireCave, propositions, appliquer, NOMS_CHAMPS, type Proposition } from '../lib/etiquettes/cave'
 
 const RAYONS_DEFAUT = [RAYON_CIGARES, 'Accessoires cigares', 'Briquets', 'Pipes & tabac à pipe', 'Cigarette électronique', 'Cadeaux & divers', 'Enfants']
@@ -82,6 +82,7 @@ export default function Etiquettes() {
   const parCode = useMemo(() => {
     const m = new Map<string, Article>()
     for (const a of articles) { const c = norm(a.code); if (!c) continue; m.set(c, a); m.set('~' + sansZeros(c), a) }
+    for (const a of articles) indexerProduit(m, a as Article & { autres_codes?: string[] })
     return m
   }, [articles])
   // même recherche tolérante que le Panier cave (EAN, UPC-E, anciennes étiquettes Code 128…)

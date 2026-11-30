@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import {
   type Produit, type Panier, eur, norm, upcEversA, sansZeros, nomProduit, ChampQte, Scanner, QrUnique, chercherProduits,
+  indexerProduit,
 } from './PanierCave'
 
 // Ventes sur les marchés.
@@ -68,7 +69,7 @@ function useProduits() {
     (async () => {
       const tous: Produit[] = []
       for (let de = 0; ; de += 1000) {
-        const { data, error } = await supabase.from('etiquettes_articles').select('code,num,rayon,marque,modele,prix,a_verifier').range(de, de + 999)
+        const { data, error } = await supabase.from('etiquettes_articles').select('code,num,rayon,marque,modele,prix,a_verifier,autres_codes').range(de, de + 999)
         if (error) { setErreur(liste.length ? null : 'Impossible de charger les articles : ' + error.message); setLoading(false); return }
         tous.push(...((data as Produit[]) ?? []))
         if (!data || data.length < 1000) break
@@ -79,6 +80,7 @@ function useProduits() {
   const produits = useMemo(() => {
     const m = new Map<string, Produit>()
     for (const p of liste) { m.set(norm(p.code), p); m.set('~' + sansZeros(norm(p.code)), p) }
+    for (const p of liste) indexerProduit(m, p)
     return m
   }, [liste])
   function trouver(codeBrut: string): Produit | undefined {

@@ -10,7 +10,16 @@ import { debloquerCartes, type ClientPanier } from '../lib/collectionClients'
 // Les paniers en cours sont gardés sur le téléphone ; chaque vente terminée est enregistrée dans `ventes_cave`
 // (qui a vendu quoi), visible dans l'onglet Historique.
 
-export type Produit = { code: string; num: string | null; rayon: string; marque: string | null; modele: string | null; prix: number; a_verifier: boolean }
+export type Produit = { code: string; num: string | null; rayon: string; marque: string | null; modele: string | null; prix: number; a_verifier: boolean; autres_codes?: string[] }
+/** Range un article sous son code ET ses autres codes-barres (code du tabac + code fabricant). */
+export function indexerProduit<T extends { code: string; autres_codes?: string[] | null }>(m: Map<string, T>, p: T) {
+  for (const brut of [p.code, ...(p.autres_codes ?? [])]) {
+    const c = norm(brut)
+    if (!c) continue
+    if (!m.has(c)) m.set(c, p)
+    if (!m.has('~' + sansZeros(c))) m.set('~' + sansZeros(c), p)
+  }
+}
 type Ligne = { code: string; qte: number }
 // client : compte de l'appli cigares (collection) ; ses cartes s'allument quand la vente est terminée.
 export type Panier = { id: string; nom: string; lignes: Ligne[]; cree: number; client?: ClientPanier | null }
@@ -86,9 +95,10 @@ export default function PanierCave() {
     (async () => {
       const m = new Map<string, Produit>()
       for (let de = 0; ; de += 1000) {
-        const { data, error } = await supabase.from('etiquettes_articles').select('code,num,rayon,marque,modele,prix,a_verifier').range(de, de + 999)
+        const { data, error } = await supabase.from('etiquettes_articles').select('code,num,rayon,marque,modele,prix,a_verifier,autres_codes').range(de, de + 999)
         if (error) { setErreur('Impossible de charger les articles : ' + error.message); break }
         for (const p of (data as Produit[]) ?? []) { m.set(norm(p.code), p); m.set('~' + sansZeros(norm(p.code)), p) }
+        for (const p of (data as Produit[]) ?? []) indexerProduit(m, p)
         if (!data || data.length < 1000) break
       }
       setProduits(m); setLoading(false)
