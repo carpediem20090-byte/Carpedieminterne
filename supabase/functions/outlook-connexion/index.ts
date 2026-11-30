@@ -85,12 +85,16 @@ async function retourMicrosoft(url: URL) {
     /* pas grave */
   }
 
+  // Reconnexion de la même boîte : on garde la date de départ de la relève,
+  // sinon les mails reçus avant la reconnexion ne seraient plus regardés.
+  const { data: avant } = await admin.from('outlook_connexion').select('email, connecte_le').maybeSingle()
+  const memeBoite = avant && (!email || !avant.email || avant.email.toLowerCase() === email.toLowerCase())
   const { error } = await admin.from('outlook_connexion').upsert({
     id: 1,
     email,
     refresh_token: jetons.refresh_token,
     droits: typeof jetons.scope === 'string' ? jetons.scope : null,
-    connecte_le: new Date().toISOString(),
+    connecte_le: memeBoite ? avant.connecte_le : new Date().toISOString(),
     derniere_releve: null,
     derniere_erreur: null,
   })
