@@ -16,6 +16,7 @@ export type FichierDemande = {
   largeur?: number
   hauteur?: number
   a_traiter?: boolean // image reçue par mail, pas encore nettoyée
+  empreinte?: string // SHA-256 du fichier d'origine : repère les doublons
   original?: string // pièce jointe d'origine (mail), pour changer de mode
   illisible?: boolean // format que le navigateur ne sait pas ouvrir (ex. HEIC)
 }
@@ -45,6 +46,7 @@ export type ElementAEnvoyer = {
   nom: string
   largeur?: number
   hauteur?: number
+  empreinte?: string
 }
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -95,6 +97,7 @@ export async function envoyerDemande(
       nom: e.nom.slice(0, 80),
       largeur: e.largeur,
       hauteur: e.hauteur,
+      empreinte: e.empreinte,
     })
     surProgression(i + 1, elements.length)
   }
@@ -115,4 +118,25 @@ export async function envoyerDemande(
     derniereErreur = error
   }
   throw derniereErreur instanceof Error ? derniereErreur : new Error("L'envoi n'a pas abouti")
+}
+
+/** Empreinte SHA-256 (hexadécimal) d'un fichier : deux fichiers identiques ont la même. */
+export async function empreinteFichier(donnees: Blob | ArrayBuffer): Promise<string> {
+  const octets = donnees instanceof Blob ? await donnees.arrayBuffer() : donnees
+  const h = await crypto.subtle.digest('SHA-256', octets)
+  return Array.from(new Uint8Array(h), (b) => b.toString(16).padStart(2, '0')).join('')
+}
+
+/** Pour chaque page : numéro (1, 2…) de la première page identique, ou null. */
+export function reperesDoublons(fichiers: { empreinte?: string }[]): (number | null)[] {
+  const premiere = new Map<string, number>()
+  return fichiers.map((f, i) => {
+    if (!f.empreinte) return null
+    const p = premiere.get(f.empreinte)
+    if (p === undefined) {
+      premiere.set(f.empreinte, i)
+      return null
+    }
+    return p + 1
+  })
 }

@@ -4,11 +4,11 @@
 // de choix, tout est automatique.
 import { useEffect, useRef, useState } from 'react'
 import { traiterFichierImage, type ModeImpression, type PageTraitee } from '../lib/impressions/traitement'
-import { envoyerDemande, MAX_FICHIERS, MAX_TAILLE_PDF } from '../lib/impressions/envoi'
+import { empreinteFichier, envoyerDemande, MAX_FICHIERS, MAX_TAILLE_PDF } from '../lib/impressions/envoi'
 
 type Element =
-  | { id: string; fichier: File; type: 'image'; etat: 'travail' | 'pret' | 'erreur'; page?: PageTraitee }
-  | { id: string; fichier: File; type: 'pdf'; etat: 'pret' | 'erreur'; erreur?: string }
+  | { id: string; fichier: File; type: 'image'; etat: 'travail' | 'pret' | 'erreur'; page?: PageTraitee; empreinte?: string }
+  | { id: string; fichier: File; type: 'pdf'; etat: 'pret' | 'erreur'; erreur?: string; empreinte?: string }
 
 const CLE_CLIENT = 'cd_impression_client'
 
@@ -84,28 +84,50 @@ export default function Imprimer() {
     })
   }
 
-  function ajouter(fichiers: FileList | null) {
+  async function ajouter(fichiers: FileList | null) {
     if (!fichiers) return
     setErreur(null)
+    const liste = Array.from(fichiers)
+    if (champFichiers.current) champFichiers.current.value = ''
     const places = MAX_FICHIERS - elements.length
-    const choisis = Array.from(fichiers).slice(0, Math.max(0, places))
-    if (fichiers.length > places) setErreur(`Maximum ${MAX_FICHIERS} documents par envoi.`)
+    const choisis = liste.slice(0, Math.max(0, places))
+    if (liste.length > places) setErreur(`Maximum ${MAX_FICHIERS} documents par envoi.`)
+    // Doublons : le même fichier choisi deux fois n'est gardé qu'une fois.
+    const dejaLa = new Set(elements.map((e) => e.empreinte).filter(Boolean) as string[])
+    let doublons = 0
     const nouveaux: Element[] = []
     for (const f of choisis) {
+      let empreinte: string | undefined
+      try {
+        empreinte = await empreinteFichier(f)
+      } catch {
+        empreinte = undefined
+      }
+      if (empreinte && dejaLa.has(empreinte)) {
+        doublons++
+        continue
+      }
+      if (empreinte) dejaLa.add(empreinte)
       const id = crypto.randomUUID()
       if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
         nouveaux.push(
           f.size > MAX_TAILLE_PDF
-            ? { id, fichier: f, type: 'pdf', etat: 'erreur', erreur: 'Fichier trop lourd : montrez-le au comptoir.' }
-            : { id, fichier: f, type: 'pdf', etat: 'pret' }
+            ? { id, fichier: f, type: 'pdf', etat: 'erreur', erreur: 'Fichier trop lourd : montrez-le au comptoir.', empreinte }
+            : { id, fichier: f, type: 'pdf', etat: 'pret', empreinte }
         )
       } else if (f.type.startsWith('image/') || /\.(jpe?g|png|heic|heif|webp)$/i.test(f.name)) {
-        nouveaux.push({ id, fichier: f, type: 'image', etat: 'travail' })
+        nouveaux.push({ id, fichier: f, type: 'image', etat: 'travail', empreinte })
       }
+    }
+    if (doublons) {
+      setErreur(
+        doublons > 1
+          ? `${doublons} documents étaient déjà dans la liste : on ne les a pas ajoutés deux fois.`
+          : 'Ce document était déjà dans la liste : on ne l’a pas ajouté deux fois.'
+      )
     }
     setElements((l) => [...l, ...nouveaux])
     for (const n of nouveaux) if (n.type === 'image') traiter(n)
-    if (champFichiers.current) champFichiers.current.value = ''
   }
 
   function changerMode(el: Element, mode: ModeImpression) {
@@ -140,7 +162,7 @@ export default function Imprimer() {
         { nom, telephone, message, copies },
         prets.map((e) =>
           e.type === 'pdf'
-            ? { blob: e.fichier, type: 'pdf' as const, mode: null, encre: null, nom: e.fichier.name }
+            ? { blob: e.fichier, type: 'pdf' as const, mode: null, encre: null, nom: e.fichier.name, empreinte: e.empreinte }
             : {
                 blob: e.page!.blob,
                 type: 'image' as const,
@@ -149,6 +171,7 @@ export default function Imprimer() {
                 nom: e.fichier.name,
                 largeur: e.page!.largeur,
                 hauteur: e.page!.hauteur,
+                empreinte: e.empreinte,
               }
         ),
         (faits, total) => setEnvoi({ faits, total })

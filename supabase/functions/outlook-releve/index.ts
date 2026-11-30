@@ -32,11 +32,16 @@ const MAX_MAILS_PAR_RELEVE = 10
 const MAX_FICHIERS = 60
 const FENETRE_REGROUPEMENT = 6 * 3600 * 1000 // 6 h
 
-function decodeBase64(b64: string): Uint8Array {
+function decodeBase64(b64: string): Uint8Array<ArrayBuffer> {
   const binaire = atob(b64)
   const octets = new Uint8Array(binaire.length)
   for (let i = 0; i < binaire.length; i++) octets[i] = binaire.charCodeAt(i)
   return octets
+}
+
+async function empreinte(octets: Uint8Array<ArrayBuffer>): Promise<string> {
+  const h = await crypto.subtle.digest('SHA-256', octets)
+  return Array.from(new Uint8Array(h), (b) => b.toString(16).padStart(2, '0')).join('')
 }
 
 const admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, { auth: { persistSession: false } })
@@ -212,9 +217,10 @@ Deno.serve(async (req) => {
           if (t.type === 'image' && p.isInline && p.size < 40_000) continue
           if (deja + fichiers.length >= MAX_FICHIERS) break
           const chemin = `${id}/${String(deja + fichiers.length + 1).padStart(2, '0')}-origine.${t.ext}`
+          const octets = decodeBase64(p.contentBytes)
           const { error } = await admin.storage
             .from('impressions')
-            .upload(chemin, decodeBase64(p.contentBytes), { contentType: t.mime, upsert: true })
+            .upload(chemin, octets, { contentType: t.mime, upsert: true })
           if (error) {
             nonPris.push(`${p.name} (${error.message})`)
             continue
@@ -226,6 +232,8 @@ Deno.serve(async (req) => {
             encre: null,
             nom: (p.name ?? '').slice(0, 80),
             a_traiter: t.type === 'image',
+            // Empreinte du fichier : l'appli signale les doublons (même fichier envoyé 2 fois).
+            empreinte: await empreinte(octets),
           })
         }
 

@@ -8,6 +8,8 @@ import { useAuth } from '../contexts/AuthContext'
 import {
   BUCKET_IMPRESSIONS,
   DUREE_CONSERVATION_JOURS,
+  empreinteFichier,
+  reperesDoublons,
   type DemandeImpression,
   type FichierDemande,
 } from '../lib/impressions/envoi'
@@ -149,6 +151,10 @@ export default function Impressions() {
                   <div className="text-sm text-encre/60">
                     {d.fichiers.length} document{d.fichiers.length > 1 ? 's' : ''}
                     {(d.nb_mails ?? 1) > 1 && ` (${d.nb_mails} mails)`}
+                    {(() => {
+                      const n = reperesDoublons(d.fichiers).filter((x) => x !== null).length
+                      return n > 0 ? <strong className="text-corail"> · ⚠️ {n} doublon{n > 1 ? 's' : ''}</strong> : null
+                    })()}
                     {d.copies > 1 && <strong className="text-corail"> · {d.copies} exemplaires</strong>} ·{' '}
                     {depuis(d.cree_le)}
                   </div>
@@ -303,6 +309,49 @@ function DetailDemande({
     }
   }, [demande.id, fichiers.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Doublons : empreinte de chaque fichier d'origine (calculée une fois puis
+  // enregistrée) ; les copies identiques sont retirées d'office de l'impression.
+  const doublons = reperesDoublons(fichiers)
+  const dejaRetires = useRef(new Set<number>())
+  useEffect(() => {
+    const manquants = fichiers.map((f, i) => (f.empreinte ? -1 : i)).filter((i) => i >= 0)
+    if (!manquants.length) return
+    let annule = false
+    ;(async () => {
+      const calcules: { chemin: string; empreinte: string }[] = []
+      for (const i of manquants) {
+        const f = fichiers[i]
+        const { data } = await supabase.storage.from(BUCKET_IMPRESSIONS).download(f.original ?? f.chemin)
+        if (!data || annule) continue
+        calcules.push({ chemin: f.chemin, empreinte: await empreinteFichier(data) })
+      }
+      if (annule || !calcules.length) return
+      const avec = (l: FichierDemande[]) =>
+        l.map((f) => {
+          const c = calcules.find((x) => x.chemin === f.chemin)
+          return c ? { ...f, empreinte: c.empreinte } : f
+        })
+      setFichiers((l) => avec(l))
+      const { data: enBase } = await supabase.from('impressions_demandes').select('fichiers').eq('id', demande.id).maybeSingle()
+      if (enBase?.fichiers) {
+        await supabase.from('impressions_demandes').update({ fichiers: avec(enBase.fichiers as FichierDemande[]) }).eq('id', demande.id)
+      }
+    })()
+    return () => {
+      annule = true
+    }
+  }, [demande.id, fichiers.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    doublons.forEach((d, i) => {
+      if (d !== null && !dejaRetires.current.has(i)) {
+        dejaRetires.current.add(i)
+        majEtat(i, { retiree: true })
+      }
+    })
+  }, [doublons.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
+  const nbDoublons = doublons.filter((d) => d !== null).length
+
   async function changerMode(i: number, mode: ModeImpression) {
     setTravail('Nouvelle version de la page…')
     setErreur(null)
@@ -419,6 +468,14 @@ function DetailDemande({
         </a>
       )}
 
+      {nbDoublons > 0 && (
+        <p className="bg-corail/10 text-corail rounded-xl p-3 text-sm">
+          ⚠️ <strong>{nbDoublons} doublon{nbDoublons > 1 ? 's' : ''}</strong> : le client a envoyé plusieurs fois le
+          même fichier. {nbDoublons > 1 ? 'Ils sont retirés' : 'Il est retiré'} de l'impression (touchez « Remettre »
+          pour {nbDoublons > 1 ? 'les' : 'le'} garder).
+        </p>
+      )}
+
       <div className="grid grid-cols-2 gap-3">
         {fichiers.map((f, i) => (
           <Vignette
@@ -431,6 +488,7 @@ function DetailDemande({
             basculer={() => majEtat(i, { retiree: !etat(i).retiree })}
             recadrer={() => setRecadrer(i)}
             changerMode={travail ? undefined : (m) => changerMode(i, m)}
+            doublonDe={doublons[i]}
           />
         ))}
       </div>
@@ -541,7 +599,9 @@ function Vignette({
   basculer,
   recadrer,
   changerMode,
+  doublonDe,
 }: {
+  doublonDe?: number | null
   numero: number
   fichier: FichierDemande
   url?: string
@@ -600,6 +660,9 @@ function Vignette({
           ))}
         </div>
       )}
+      {doublonDe ? (
+        <p className="text-[11px] font-semibold text-corail">⚠️ Doublon de la page {doublonDe}</p>
+      ) : null}
       <div className="flex flex-wrap gap-1 text-[11px]">
         {fichier.mode === 'document' && <span className="bg-gray-100 rounded px-1.5">N&B</span>}
         {fichier.mode === 'photo' && <span className="bg-laiton/15 rounded px-1.5">Couleur</span>}
