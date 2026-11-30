@@ -1,6 +1,6 @@
 // Carpe Diem — Organisation du menu.
 // Pour l'instant (30 nov. 2026, demande du patron) l'équipe n'utilise que la
-// cave et les impressions : ce sont les seuls outils de la barre du bas et de
+// cave, les impressions et les étiquettes : ce sont les seuls outils de la barre du bas et de
 // l'accueil. Tout le reste est dans « Plus ».
 // Pour remettre un outil en avant plus tard : ajouter son adresse dans
 // ACCUEIL (tuile sur l'accueil) et/ou BARRE (onglet en bas, 5 au maximum).
@@ -14,7 +14,7 @@ export const OUTILS: Outil[] = [
   { to: '/colis', label: 'Colis clients (point relais)', court: 'Colis', icon: '📦' },
   { to: '/planning', label: 'Planning (absences, heures)', court: 'Planning', icon: '🗓️' },
   { to: '/marche', label: 'Marchés (ventes hors tabac)', court: 'Marchés', icon: '🧺' },
-  { to: '/etiquettes', label: 'Étiquettes prix', court: 'Étiquettes', icon: '🏷️' },
+  { to: '/etiquettes', label: 'Étiquettes prix', court: 'Étiquettes', icon: '🏷️', description: 'Scanner et imprimer les étiquettes' },
   { to: '/commandes', label: 'Commandes fournisseurs', court: 'Commandes', icon: '🚚' },
   { to: '/fournisseurs', label: 'Fournisseurs', court: 'Fournisseurs', icon: '🏭' },
   { to: '/factures', label: 'Factures', court: 'Factures', icon: '🧾', patron: true },
@@ -28,8 +28,8 @@ export const OUTILS: Outil[] = [
 ]
 
 /** Grandes tuiles de l'accueil. */
-export const ACCUEIL = ['/panier', '/impressions']
+export const ACCUEIL = ['/panier', '/impressions', '/etiquettes']
 /** Onglets de la barre du bas (entre « Accueil » et « Plus »). */
-export const BARRE = ['/panier', '/impressions']
+export const BARRE = ['/panier', '/impressions', '/etiquettes']
 
 export const outil = (to: string) => OUTILS.find((o) => o.to === to)!

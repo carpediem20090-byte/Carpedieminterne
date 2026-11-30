@@ -21,7 +21,7 @@ Ne pas confondre avec :
 ## Technique
 
 - React 18 + TypeScript + Vite + Tailwind (couleurs : havane `#123A6B`, laiton `#B8892E`, corail `#C1503A`, crème `#F1E6CD`, encre `#23180D`).
-- Mobile d'abord. **Menu simplifié le 30 nov. 2026 (demande du patron)** : barre du bas = Accueil · 🛒 Cave · 🖨️ Impressions (pastille rouge = nb à imprimer) · Plus ; l'accueil n'affiche que 2 grandes tuiles (Panier cave, Impressions clients) + « Tous les autres outils ». Tout le reste (Relève, Colis, Planning, Marchés, Étiquettes, Commandes…) est dans **Plus**. Réglage dans `src/lib/menu.ts` : listes `ACCUEIL` et `BARRE` (5 onglets max) — pour remettre un outil en avant quand l'équipe s'en sert, ajouter son adresse.
+- Mobile d'abord. **Menu simplifié le 30 nov. 2026 (demande du patron)** : barre du bas = Accueil · 🛒 Cave · 🖨️ Impressions (pastille rouge = nb à imprimer) · 🏷️ Étiquettes · Plus (5 onglets, le maximum) ; l'accueil n'affiche que 3 grandes tuiles (Panier cave, Impressions clients, Étiquettes prix) + « Tous les autres outils ». Tout le reste (Relève, Colis, Planning, Marchés, Étiquettes, Commandes…) est dans **Plus**. Réglage dans `src/lib/menu.ts` : listes `ACCUEIL` et `BARRE` (5 onglets max) — pour remettre un outil en avant quand l'équipe s'en sert, ajouter son adresse.
 - Supabase : authentification par e-mail + mot de passe, un compte par personne.
 - Rôles dans `profiles.role` : `patron` (accès complet) / `employe` (accès restreint). Fonction SQL `is_patron()`.
 - Migrations dans `supabase/migrations/` (numérotées, à appliquer dans l'ordre).
