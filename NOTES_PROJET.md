@@ -79,6 +79,7 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
 
 - Dans le Panier cave : bouton « 👤 Client (collection) » → scanner la carte client (QR `CDCLIENT:XXXXXXXX` affiché dans l'appli cigares, page « Ma carte ») ou chercher par nom / téléphone / e-mail. Le panier prend le nom du client.
 - Vente terminée → les cigares du panier allument leurs cartes dans la collection du client (appli cigares, table `shop_unlocks`), sans prix ni quantité. Message sur l'écran de fin.
+- (30 nov.) Chaque vente au nom d'un client envoie aussi le passage en caisse (id de la vente `ventes_cave`, lignes, total, nb articles) : historique des visites du client dans l'admin de l'appli cigares (table `shop_visits`, relais v2).
 - Passe par le relais `collection-relais` (fonction Supabase de l'appli cigares) : il vérifie le jeton de l'appli interne (compte avec fiche `profiles`), puis agit avec la clé serveur. Aucune clé secrète dans ce dépôt. Code : `src/lib/collectionClients.ts`, `src/components/ChoixClientCollection.tsx`.
 
 ## Marchés (24 nov. 2026, en production)

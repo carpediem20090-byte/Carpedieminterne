@@ -48,6 +48,9 @@ export async function chercherClients(q: string): Promise<ClientCollection[]> {
 }
 
 /** Allume les cartes des cigares du panier. Renvoie le nombre de cigares reconnus et de nouvelles cartes. */
-export async function debloquerCartes(client: string, codes: string[]): Promise<{ cigares: number; nouveaux: number }> {
-  return relais({ action: 'debloquer', client, codes })
+export type VisiteClient = { id: string | null; lignes: { code: string; num: string | null; nom: string; prix: number; qte: number }[]; total: number; nb_articles: number }
+
+/** Allume les cartes des cigares du panier, et enregistre le passage en caisse (articles, montant) dans l'historique du client. */
+export async function debloquerCartes(client: string, codes: string[], visite?: VisiteClient): Promise<{ cigares: number; nouveaux: number }> {
+  return relais({ action: 'debloquer', client, codes, visite })
 }

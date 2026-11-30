@@ -165,13 +165,16 @@ export default function PanierCave() {
 
   async function enregistrer(mode: 'codes' | 'qr'): Promise<Fin> {
     const lignes = actif.lignes.map(l => { const p = produits.get(l.code); return { code: l.code, num: p?.num ?? null, nom: nomProduit(p), prix: p?.prix || 0, qte: l.qte } })
-    const { error } = await supabase.from('ventes_cave').insert({
+    const { data: vente, error } = await supabase.from('ventes_cave').insert({
       vendu_par: profile?.id, client: actif.client?.nom ?? actif.nom, lignes, nb_articles: nbArticles, total: Math.round(total * 100) / 100, mode,
-    })
+    }).select('id').single()
     let collection: string | null = null
     if (actif.client) {
       try {
-        const r = await debloquerCartes(actif.client.code, actif.lignes.map(l => l.code))
+        // + historique des visites du client dans l'appli cigares (date, articles, montant)
+        const r = await debloquerCartes(actif.client.code, actif.lignes.map(l => l.code), {
+          id: (vente as { id?: string } | null)?.id ?? null, lignes, total: Math.round(total * 100) / 100, nb_articles: nbArticles,
+        })
         collection = r.cigares
           ? `✨ Collection de ${actif.client.nom} : ${r.nouveaux ? `${r.nouveaux} nouvelle${r.nouveaux > 1 ? 's' : ''} carte${r.nouveaux > 1 ? 's' : ''}` : 'aucune nouvelle carte (déjà dans sa collection)'}.`
           : `Collection de ${actif.client.nom} : aucun de ces articles n'a de carte.`
