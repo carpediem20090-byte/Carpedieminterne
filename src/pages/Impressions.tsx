@@ -193,7 +193,7 @@ export default function Impressions() {
 
 type EtatPage = { rotation: number; recadrage: Recadrage | null; retiree: boolean }
 
-function DetailDemande({
+export function DetailDemande({
   demande,
   apresChangement,
   apresSuppression,
@@ -208,6 +208,8 @@ function DetailDemande({
     demande.fichiers.map(() => ({ rotation: 0, recadrage: null, retiree: false }))
   )
   const [copies, setCopies] = useState(demande.copies)
+  const ETAT_VIDE: EtatPage = { rotation: 0, recadrage: null, retiree: false }
+  const etat = (i: number) => etats[i] ?? ETAT_VIDE
   const [pdf, setPdf] = useState<{ blob: Blob; url: string; nbPages: number; ignores: string[] } | null>(null)
   const [travail, setTravail] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
@@ -452,8 +454,6 @@ function DetailDemande({
     if (pdf) URL.revokeObjectURL(pdf.url)
   }, [pdf])
 
-  const ETAT_VIDE: EtatPage = { rotation: 0, recadrage: null, retiree: false }
-  const etat = (i: number) => etats[i] ?? ETAT_VIDE
   function majEtat(i: number, maj: Partial<EtatPage>) {
     setEtats((l) => {
       const c = [...l]
