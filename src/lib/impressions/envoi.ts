@@ -19,6 +19,7 @@ export type FichierDemande = {
   empreinte?: string // SHA-256 du fichier d'origine : repère les doublons
   a_convertir?: boolean // fichier Word pas encore converti en PDF
   converti?: boolean // PDF obtenu à partir d'un fichier Word (original = le Word)
+  couleurs?: boolean[] // pour chaque page : en couleur ? (détecté par l'appli, pour le prix)
   original?: string // pièce jointe d'origine (mail), pour changer de mode
   illisible?: boolean // format que le navigateur ne sait pas ouvrir (ex. HEIC)
 }

@@ -16,6 +16,9 @@ import {
 import { afficheQrCode, construirePdf, AUCUN_RECADRAGE, type PagePourPdf, type Recadrage } from '../lib/impressions/pdf'
 import { traiterFichierImage, type ModeImpression } from '../lib/impressions/traitement'
 import ConnexionOutlook from '../components/ConnexionOutlook'
+import { calculerPrix, type Format } from '../lib/impressions/tarifs'
+import { imageEnCouleur, pdfEnCouleur } from '../lib/impressions/couleur'
+import { QrUnique, eur } from './PanierCave'
 
 const SEUIL_ENCRE = 0.35
 const URL_PUBLIQUE = 'https://carpedieminterne.vercel.app/imprimer'
@@ -252,6 +255,7 @@ function DetailDemande({
         hauteur: page.hauteur,
         a_traiter: false,
         illisible: false,
+        couleurs: undefined,
       }
     } catch {
       // Format que ce téléphone ne sait pas ouvrir (souvent une photo iPhone HEIC).
@@ -387,6 +391,50 @@ function DetailDemande({
     })()
   }, [demande.id, fichiers.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ───── Prix : couleur / N&B de chaque page (détecté une fois, enregistré) ─────
+  const [format, setFormat] = useState<Format>('A4')
+  const [rectoVerso, setRectoVerso] = useState(false)
+  const [toutNB, setToutNB] = useState(false)
+  const [forcage, setForcage] = useState<Record<number, boolean>>({})
+  const [caisse, setCaisse] = useState(false)
+  const enAnalyse = useRef(new Set<string>())
+  useEffect(() => {
+    const aFaire = fichiers
+      .map((f, i) => ({ f, i }))
+      .filter(({ f }) => !f.couleurs && f.type !== 'word' && !f.a_traiter && !f.illisible && !enAnalyse.current.has(f.chemin))
+    if (!aFaire.length) return
+    ;(async () => {
+      for (const { f } of aFaire) {
+        enAnalyse.current.add(f.chemin)
+        try {
+          const { data } = await supabase.storage.from(BUCKET_IMPRESSIONS).download(f.chemin)
+          if (!data) continue
+          const couleurs = f.type === 'pdf' ? await pdfEnCouleur(await data.arrayBuffer()) : [await imageEnCouleur(data)]
+          const avec = (l: FichierDemande[]) => l.map((x) => (x.chemin === f.chemin ? { ...x, couleurs } : x))
+          setFichiers((l) => avec(l))
+          const { data: enBase } = await supabase.from('impressions_demandes').select('fichiers').eq('id', demande.id).maybeSingle()
+          if (enBase?.fichiers) {
+            await supabase.from('impressions_demandes').update({ fichiers: avec(enBase.fichiers as FichierDemande[]) }).eq('id', demande.id)
+          }
+        } catch {
+          /* page illisible : comptée N&B */
+        } finally {
+          enAnalyse.current.delete(f.chemin)
+        }
+      }
+    })()
+  }, [fichiers.map((f) => f.chemin + (f.couleurs ? '✓' : '')).join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pagesCouleur: boolean[] = []
+  let analyseEnCours = false
+  fichiers.forEach((f, i) => {
+    if (etat(i).retiree || f.type === 'word' || f.illisible) return
+    if (!f.couleurs) analyseEnCours = true
+    const pages = f.couleurs ?? [false]
+    pages.forEach((c) => pagesCouleur.push(forcage[i] ?? c))
+  })
+  const prix = calculerPrix(pagesCouleur, { format, rectoVerso, toutNB, copies })
+
   async function changerMode(i: number, mode: ModeImpression) {
     setTravail('Nouvelle version de la page…')
     setErreur(null)
@@ -440,7 +488,7 @@ function DetailDemande({
         )
       }
       if (!pages.length) throw new Error('Toutes les pages sont retirées.')
-      const r = await construirePdf(pages, copies)
+      const r = await construirePdf(pages, copies, toutNB)
       const blob = new Blob([r.octets as Uint8Array<ArrayBuffer>], { type: 'application/pdf' })
       setPdf({ blob, url: URL.createObjectURL(blob), nbPages: r.nbPages, ignores: [...r.ignores, ...nonImprimables] })
     } catch (e) {
@@ -528,6 +576,12 @@ function DetailDemande({
             recadrer={() => setRecadrer(i)}
             changerMode={travail ? undefined : (m) => changerMode(i, m)}
             doublonDe={doublons[i]}
+            couleurs={f.couleurs}
+            forcage={forcage[i]}
+            basculerCouleur={() => {
+              const actuel = forcage[i] ?? (f.couleurs ?? []).some(Boolean)
+              setForcage((m) => ({ ...m, [i]: !actuel }))
+            }}
           />
         ))}
       </div>
@@ -556,6 +610,72 @@ function DetailDemande({
           </button>
         </div>
       </div>
+
+      <div className="bg-white border border-laiton/40 rounded-xl p-3 space-y-3">
+        <div className="flex items-center justify-between">
+          <span className="font-semibold text-havane">💶 Prix</span>
+          <span className="text-xl font-bold">{analyseEnCours ? '…' : eur(prix.total)}</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5 text-sm">
+          {(['A4', 'A3'] as Format[]).map((f) => (
+            <button key={f} onClick={() => setFormat(f)} className={`rounded-full px-3 py-1 border ${format === f ? 'bg-havane text-white border-havane' : 'border-gray-300'}`}>
+              {f}
+            </button>
+          ))}
+          <button onClick={() => { setRectoVerso((v) => !v); setPdf(null) }} className={`rounded-full px-3 py-1 border ${rectoVerso ? 'bg-havane text-white border-havane' : 'border-gray-300'}`}>
+            Recto-verso
+          </button>
+          <button onClick={() => { setToutNB((v) => !v); setPdf(null) }} className={`rounded-full px-3 py-1 border ${toutNB ? 'bg-encre text-white border-encre' : 'border-gray-300'}`}>
+            ⚫ Tout en N&B
+          </button>
+        </div>
+        {analyseEnCours ? (
+          <p className="text-xs text-encre/50">L'appli regarde quelles pages sont en couleur…</p>
+        ) : prix.lignes.length ? (
+          <ul className="text-sm space-y-0.5">
+            {prix.lignes.map((l) => (
+              <li key={l.code} className="flex justify-between">
+                <span>
+                  {l.qte} × {l.libelle} <span className="text-encre/50">({eur(l.prix)})</span>
+                </span>
+                <span>{eur(l.prix * l.qte)}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-encre/50">Aucune page à facturer.</p>
+        )}
+        {(rectoVerso || format === 'A3') && (
+          <p className="text-xs text-encre/60">
+            Pensez à choisir {[format === 'A3' && '« A3 »', rectoVerso && '« recto-verso »'].filter(Boolean).join(' et ')} dans la
+            fenêtre d'impression.
+          </p>
+        )}
+        {toutNB && fichiers.some((f) => f.type === 'pdf') && (
+          <p className="text-xs text-encre/60">Pour les PDF, choisissez aussi « Noir et blanc » dans la fenêtre d'impression.</p>
+        )}
+        <button
+          onClick={() => setCaisse(true)}
+          disabled={analyseEnCours || !prix.lignes.length}
+          className="w-full bg-laiton text-white rounded-xl py-3 font-semibold disabled:opacity-50"
+        >
+          🧾 Passer en caisse (QR code)
+        </button>
+      </div>
+
+      {caisse && (
+        <QrUnique
+          panier={{ id: demande.id, nom: `Impressions · ${demande.nom}`, lignes: prix.lignes.map((l) => ({ code: l.code, qte: l.qte })), cree: Date.now() }}
+          produits={new Map(prix.lignes.map((l) => [l.code, { code: l.code, num: null, rayon: 'Photocopies', marque: null, modele: l.libelle, prix: l.prix, a_verifier: false }]))}
+          total={prix.total}
+          enCours={!!travail}
+          retour={() => setCaisse(false)}
+          fini={async () => {
+            setCaisse(false)
+            if (demande.statut === 'nouvelle') await marquerImprimee()
+          }}
+        />
+      )}
 
       {erreur && <p className="text-sm text-corail">{erreur}</p>}
 
@@ -639,8 +759,14 @@ function Vignette({
   recadrer,
   changerMode,
   doublonDe,
+  couleurs,
+  forcage,
+  basculerCouleur,
 }: {
   doublonDe?: number | null
+  couleurs?: boolean[]
+  forcage?: boolean
+  basculerCouleur: () => void
   numero: number
   fichier: FichierDemande
   url?: string
@@ -711,9 +837,19 @@ function Vignette({
         <p className="text-[11px] font-semibold text-corail">⚠️ Doublon de la page {doublonDe}</p>
       ) : null}
       <div className="flex flex-wrap gap-1 text-[11px]">
-        {fichier.mode === 'document' && <span className="bg-gray-100 rounded px-1.5">N&B</span>}
-        {fichier.mode === 'photo' && <span className="bg-laiton/15 rounded px-1.5">Couleur</span>}
-        {fichier.mode === 'original' && <span className="bg-gray-100 rounded px-1.5">Sans retouche</span>}
+        {fichier.type !== 'word' && !fichier.illisible && (
+          <button onClick={basculerCouleur} title="Toucher pour changer (prix)" className={`rounded px-1.5 border ${
+            (forcage ?? (couleurs ?? []).some(Boolean)) ? 'bg-laiton/15 border-laiton/40' : 'bg-gray-100 border-gray-200'
+          }`}>
+            {!couleurs && forcage === undefined
+              ? '… couleur ?'
+              : forcage !== undefined
+                ? (forcage ? '🎨 Couleur' : '⚫ N&B') + ' ✋'
+                : couleurs!.length > 1
+                  ? `${couleurs!.length} p. · ${couleurs!.filter(Boolean).length ? `🎨 ${couleurs!.filter(Boolean).length} couleur` : '⚫ N&B'}`
+                  : couleurs![0] ? '🎨 Couleur' : '⚫ N&B'}
+          </button>
+        )}
         {encre > SEUIL_ENCRE && (
           <span className="bg-corail/15 text-corail rounded px-1.5">⚠️ Beaucoup d'encre ({Math.round(encre * 100)} %)</span>
         )}

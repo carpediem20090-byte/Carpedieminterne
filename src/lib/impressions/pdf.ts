@@ -15,10 +15,15 @@ const MARGE = 18 // ≈ 6 mm, dans la zone imprimable des imprimantes
 export const AUCUN_RECADRAGE: Recadrage = { haut: 0, bas: 0, gauche: 0, droite: 0 }
 
 /** Applique rotation (multiple de 90°) et recadrage à une image JPEG. */
-export async function retoucherImage(octets: ArrayBuffer, rotation: number, recadrage: Recadrage | null): Promise<ArrayBuffer> {
+export async function retoucherImage(
+  octets: ArrayBuffer,
+  rotation: number,
+  recadrage: Recadrage | null,
+  gris = false
+): Promise<ArrayBuffer> {
   const r = ((rotation % 360) + 360) % 360
   const rc = recadrage ?? AUCUN_RECADRAGE
-  if (r === 0 && !rc.haut && !rc.bas && !rc.gauche && !rc.droite) return octets
+  if (r === 0 && !gris && !rc.haut && !rc.bas && !rc.gauche && !rc.droite) return octets
   const bitmap = await createImageBitmap(new Blob([octets], { type: 'image/jpeg' }))
   const sx = (bitmap.width * rc.gauche) / 100
   const sy = (bitmap.height * rc.haut) / 100
@@ -35,6 +40,14 @@ export async function retoucherImage(octets: ArrayBuffer, rotation: number, reca
   ctx.rotate((r * Math.PI) / 180)
   ctx.drawImage(bitmap, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh)
   bitmap.close?.()
+  if (gris) {
+    // « Tout en noir et blanc » : l'image part en niveaux de gris.
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    const d = img.data
+    for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]
+    ctx.putImageData(img, 0, 0)
+  }
   const blob: Blob = await new Promise((ok, ko) =>
     canvas.toBlob((b) => (b ? ok(b) : ko(new Error('Retouche impossible'))), 'image/jpeg', 0.88)
   )
@@ -45,14 +58,14 @@ export async function retoucherImage(octets: ArrayBuffer, rotation: number, reca
  * Assemble les pages (images et PDF) en un seul PDF A4, répété `copies` fois.
  * Renvoie aussi les PDF qui n'ont pas pu être intégrés (protégés, abîmés).
  */
-export async function construirePdf(pages: PagePourPdf[], copies: number) {
+export async function construirePdf(pages: PagePourPdf[], copies: number, gris = false) {
   const sortie = await PDFDocument.create()
   const ignores: string[] = []
   const unExemplaire: number[] = [] // index des pages dans « sortie » pour 1 exemplaire
 
   for (const p of pages) {
     if (p.type === 'image') {
-      const octets = await retoucherImage(p.octets, p.rotation, p.recadrage)
+      const octets = await retoucherImage(p.octets, p.rotation, p.recadrage, gris)
       const image = await sortie.embedJpg(octets)
       const paysage = image.width > image.height
       const L = paysage ? A4.h : A4.l
