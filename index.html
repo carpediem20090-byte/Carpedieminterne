@@ -4,13 +4,29 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#123A6B" />
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="manifest" id="manifeste" href="/manifest.webmanifest" />
     <link rel="icon" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Carpe Diem" />
     <title>Carpe Diem — Gestion</title>
+    <script>
+      // Page client « /imprimer » : sa propre appli installable (icône
+      // « Impression » qui ouvre directement /imprimer), choisie AVANT que le
+      // navigateur ne lise le manifeste.
+      if (location.pathname.indexOf('/imprimer') === 0) {
+        document.getElementById('manifeste').href = '/manifest-imprimer.webmanifest'
+        document.querySelector('meta[name="apple-mobile-web-app-title"]').content = 'Impression'
+        document.title = 'Carpe Diem — Impression'
+      }
+      // Proposition d'installation (Android) : gardée pour notre propre fenêtre.
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault()
+        window.__propositionInstallation = e
+        window.dispatchEvent(new Event('installation-possible'))
+      })
+    </script>
   </head>
   <body>
     <div id="root"></div>

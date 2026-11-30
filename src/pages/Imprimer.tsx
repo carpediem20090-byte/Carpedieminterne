@@ -48,6 +48,7 @@ const LIBELLE_MODE: Record<ModeImpression, string> = {
 
 export default function Imprimer() {
   useApparenceClient()
+  const { ouvrir: fenetreInstall, setOuvrir: setFenetreInstall } = useFenetreInstallationAuto()
   const client = lireClient()
   const [elements, setElements] = useState<Element[]>([])
   const [nom, setNom] = useState(client.nom)
@@ -362,8 +363,9 @@ export default function Imprimer() {
             )}
           </>
         )}
-        <AideEcranAccueil />
+        <AideEcranAccueil ouvrirFenetre={() => setFenetreInstall(true)} />
       </main>
+      <FenetreInstallation ouvrir={fenetreInstall} fermer={() => setFenetreInstall(false)} />
     </div>
   )
 }
@@ -386,51 +388,191 @@ function Confirmation({ nb, nom, encore }: { nb: number; nom: string; encore: ()
   )
 }
 
-type EvenementInstall = Event & { prompt: () => Promise<void> }
+// ───────────────────────── Installation de l'icône ─────────────────────────
 
-/** Explique comment garder la page sur l'écran d'accueil (bouton direct sur Android). */
-function AideEcranAccueil() {
-  const [installation, setInstallation] = useState<EvenementInstall | null>(null)
-  const [ouvert, setOuvert] = useState(false)
-  const dejaInstallee =
-    typeof window !== 'undefined' &&
-    (window.matchMedia?.('(display-mode: standalone)').matches ||
-      (navigator as Navigator & { standalone?: boolean }).standalone)
+type EvenementInstall = Event & { prompt: () => Promise<void>; userChoice?: Promise<{ outcome: string }> }
+type FenetreAvecInstall = Window & { __propositionInstallation?: EvenementInstall | null }
 
+const CLE_REFUS = 'cd_impression_install_plus_tard'
+
+function estInstallee() {
+  return (
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true
+  )
+}
+
+function plateforme(): 'iphone' | 'iphone-autre' | 'android' {
+  const ua = navigator.userAgent
+  const ios = /iphone|ipad|ipod/i.test(ua) || (/macintosh/i.test(ua) && navigator.maxTouchPoints > 1)
+  if (!ios) return 'android'
+  // Sur iPhone, seul Safari sait ajouter une page à l'écran d'accueil facilement.
+  return /crios|fxios|edgios|opios|gsa\//i.test(ua) ? 'iphone-autre' : 'iphone'
+}
+
+/** Proposition d'installation Android (gardée dès le chargement dans index.html). */
+function useInstallation() {
+  const [proposition, setProposition] = useState<EvenementInstall | null>(
+    () => (window as FenetreAvecInstall).__propositionInstallation ?? null
+  )
+  const [installee, setInstallee] = useState(estInstallee)
   useEffect(() => {
-    const f = (e: Event) => {
-      e.preventDefault()
-      setInstallation(e as EvenementInstall)
+    const dispo = () => setProposition((window as FenetreAvecInstall).__propositionInstallation ?? null)
+    const fini = () => {
+      setInstallee(true)
+      ;(window as FenetreAvecInstall).__propositionInstallation = null
+      setProposition(null)
     }
-    window.addEventListener('beforeinstallprompt', f)
-    return () => window.removeEventListener('beforeinstallprompt', f)
+    window.addEventListener('installation-possible', dispo)
+    window.addEventListener('appinstalled', fini)
+    return () => {
+      window.removeEventListener('installation-possible', dispo)
+      window.removeEventListener('appinstalled', fini)
+    }
   }, [])
+  async function installer() {
+    if (!proposition) return false
+    await proposition.prompt()
+    const choix = await proposition.userChoice?.catch(() => null)
+    ;(window as FenetreAvecInstall).__propositionInstallation = null
+    setProposition(null)
+    if (choix?.outcome === 'accepted') setInstallee(true)
+    return true
+  }
+  return { proposition, installee, installer }
+}
 
-  if (dejaInstallee) return null
-  const iphone = /iphone|ipad|ipod/i.test(navigator.userAgent)
+/** Icône « Partager » d'iOS (carré avec flèche vers le haut). */
+function IconePartager() {
+  return (
+    <svg viewBox="0 0 24 24" className="inline w-6 h-6 -mt-1 text-[#007AFF]" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-label="Partager">
+      <path d="M12 3v12" />
+      <path d="M8 7l4-4 4 4" />
+      <path d="M6 11H5a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8a1 1 0 0 0-1-1h-1" />
+    </svg>
+  )
+}
+
+function IconeAjouter() {
+  return (
+    <svg viewBox="0 0 24 24" className="inline w-6 h-6 -mt-1" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-label="Ajouter">
+      <rect x="3" y="3" width="18" height="18" rx="4" />
+      <path d="M12 8v8M8 12h8" />
+    </svg>
+  )
+}
+
+/**
+ * Fenêtre qui s'ouvre toute seule à l'arrivée (QR code) pour proposer de
+ * garder l'appli sur le téléphone. Android : bouton « Installer » direct.
+ * iPhone : Apple ne permet pas l'installation automatique, on montre les gestes.
+ * « Plus tard » : on ne redemande pas pendant 7 jours sur ce téléphone.
+ */
+function FenetreInstallation({ ouvrir, fermer }: { ouvrir: boolean; fermer: () => void }) {
+  const { proposition, installee, installer } = useInstallation()
+  if (!ouvrir || installee) return null
+  const p = plateforme()
+
+  const plusTard = () => {
+    try {
+      localStorage.setItem(CLE_REFUS, String(Date.now()))
+    } catch {
+      /* rien */
+    }
+    fermer()
+  }
 
   return (
-    <div className="bg-white/70 rounded-2xl p-4 text-base space-y-2 border border-havane/10">
-      {installation ? (
-        <button
-          onClick={() => installation.prompt().then(() => setInstallation(null))}
-          className="w-full bg-white border border-havane text-havane rounded-xl py-3 font-medium"
-        >
-          📲 Garder sur mon téléphone
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-end justify-center" onClick={plusTard}>
+      <div
+        className="bg-white w-full max-w-lg rounded-t-3xl p-6 space-y-5 text-lg shadow-2xl"
+        style={{ paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom))' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-4">
+          <img src="/icon-192.png" alt="" className="w-16 h-16 rounded-2xl shadow" />
+          <div>
+            <p className="text-xl font-semibold text-havane leading-tight">Gardez Carpe Diem sur votre téléphone</p>
+            <p className="text-base text-encre/70 mt-1">
+              Une icône sur votre écran pour nous envoyer vos documents, même de chez vous.
+            </p>
+          </div>
+        </div>
+
+        {p === 'android' && proposition ? (
+          <button
+            onClick={async () => {
+              await installer()
+              fermer()
+            }}
+            className="w-full bg-havane text-white rounded-2xl py-5 text-2xl font-semibold shadow"
+          >
+            📲 Installer
+          </button>
+        ) : p === 'android' ? (
+          <ol className="space-y-3 bg-creme/60 rounded-2xl p-4">
+            <li>
+              1. Touchez les <strong>3 petits points ⋮</strong> en haut à droite.
+            </li>
+            <li>
+              2. Touchez <strong>« Ajouter à l’écran d’accueil »</strong> (ou « Installer l’application »).
+            </li>
+          </ol>
+        ) : p === 'iphone' ? (
+          <ol className="space-y-3 bg-creme/60 rounded-2xl p-4">
+            <li>
+              1. Touchez <IconePartager /> <strong>Partager</strong>, en bas de l’écran
+              <span className="block text-base text-encre/60">(sur les iPhone récents : touchez d’abord <strong>•••</strong> en bas à droite)</span>
+            </li>
+            <li>
+              2. Descendez et touchez <IconeAjouter /> <strong>« Sur l’écran d’accueil »</strong>.
+            </li>
+            <li>
+              3. Touchez <strong>« Ajouter »</strong> en haut à droite.
+            </li>
+          </ol>
+        ) : (
+          <p className="bg-creme/60 rounded-2xl p-4">
+            Ouvrez cette page dans <strong>Safari</strong> (la boussole bleue), puis touchez <IconePartager />{' '}
+            <strong>Partager</strong> → <strong>« Sur l’écran d’accueil »</strong>.
+          </p>
+        )}
+
+        <button onClick={plusTard} className="w-full text-encre/60 text-base py-2 underline">
+          {p === 'android' && proposition ? 'Plus tard' : 'J’ai compris'}
         </button>
-      ) : (
-        <button onClick={() => setOuvert((o) => !o)} className="w-full text-havane font-medium">
-          📲 Garder cette page sur mon téléphone
-        </button>
-      )}
-      {ouvert && !installation && (
-        <p className="text-encre/80">
-          {iphone
-            ? 'Touchez le bouton Partager (le carré avec une flèche vers le haut), puis « Sur l’écran d’accueil ».'
-            : 'Touchez les trois petits points en haut à droite, puis « Ajouter à l’écran d’accueil ».'}{' '}
-          Une icône Carpe Diem apparaîtra : vous pourrez nous envoyer vos documents de chez vous.
-        </p>
-      )}
+      </div>
     </div>
+  )
+}
+
+/** Ouverture automatique à l'arrivée, sauf si déjà installée ou refusée il y a moins de 7 jours. */
+function useFenetreInstallationAuto() {
+  const [ouvrir, setOuvrir] = useState(false)
+  useEffect(() => {
+    if (estInstallee()) return
+    let refus = 0
+    try {
+      refus = Number(localStorage.getItem(CLE_REFUS) || 0)
+    } catch {
+      /* rien */
+    }
+    if (Date.now() - refus < 7 * 86400000) return
+    const t = setTimeout(() => setOuvrir(true), 1200)
+    return () => clearTimeout(t)
+  }, [])
+  return { ouvrir, setOuvrir }
+}
+
+/** Lien discret en bas de page pour rouvrir la fenêtre. */
+function AideEcranAccueil({ ouvrirFenetre }: { ouvrirFenetre: () => void }) {
+  if (estInstallee()) return null
+  return (
+    <button
+      onClick={ouvrirFenetre}
+      className="w-full bg-white/70 rounded-2xl p-4 text-base text-havane font-medium border border-havane/10"
+    >
+      📲 Garder cette page sur mon téléphone
+    </button>
   )
 }
