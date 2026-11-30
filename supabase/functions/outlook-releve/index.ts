@@ -9,6 +9,7 @@
 //   créée (source = 'mail'). Les images sont marquées « a_traiter » : l'appli
 //   les nettoie à la première ouverture.
 //   Autres fichiers (Word, Excel…) → signalés dans le message de la demande.
+// Lit la boîte de réception ET le courrier indésirable (signalé « ⚠️ spams »).
 // Plusieurs mails d'une même adresse (pas encore imprimés, moins de 6 h) sont
 // regroupés dans une seule demande.
 // Mails de ChatGPT / Microsoft ignorés. Chaque mail n'est traité qu'une fois.
@@ -113,17 +114,25 @@ Deno.serve(async (req) => {
     // téléphone arrive souvent INTÉGRÉE au texte du mail, et Outlook considère
     // alors que le mail n'a « pas de pièce jointe ». On regarde donc chaque mail.
     const filtre = encodeURIComponent(`receivedDateTime ge ${depuis}`)
-    const liste = await graph(
-      `/me/mailFolders/inbox/messages?$filter=${filtre}&$orderby=receivedDateTime asc&$top=50&$select=id,subject,from,receivedDateTime,bodyPreview`,
-      acces,
-    )
-    const mails = (liste.value ?? []) as {
+    // Boîte de réception ET courrier indésirable : beaucoup de mails de clients
+    // arrivent dans les spams. Ceux-là sont signalés dans la demande.
+    type Mail = {
       id: string
       subject: string | null
       from?: { emailAddress?: { name?: string; address?: string } }
       receivedDateTime: string
       bodyPreview: string | null
-    }[]
+      spam?: boolean
+    }
+    const mails: Mail[] = []
+    for (const dossier of ['inbox', 'junkemail']) {
+      const liste = await graph(
+        `/me/mailFolders/${dossier}/messages?$filter=${filtre}&$orderby=receivedDateTime asc&$top=50&$select=id,subject,from,receivedDateTime,bodyPreview`,
+        acces,
+      )
+      for (const m of (liste.value ?? []) as Mail[]) mails.push({ ...m, spam: dossier === 'junkemail' })
+    }
+    mails.sort((a, b) => Date.parse(a.receivedDateTime) - Date.parse(b.receivedDateTime))
     if (!mails.length) {
       await admin
         .from('outlook_connexion')
@@ -239,12 +248,13 @@ Deno.serve(async (req) => {
             .update({
               fichiers: [...groupe.fichiers, ...fichiers],
               nb_mails: nb,
-              message: `📧 ${nb} mails regroupés · ${adresse}${alerte}`.slice(0, 300),
+              message: `${mail.spam || (groupe.message ?? '').includes('spams') ? '⚠️ arrivé dans les spams · ' : ''}📧 ${nb} mails regroupés · ${adresse}${alerte}`.slice(0, 300),
             })
             .eq('id', groupe.id)
           if (erreurAjout) throw new Error(erreurAjout.message)
         } else {
           const morceaux = [`📧 ${mail.subject?.trim() || '(sans objet)'}`]
+          if (mail.spam) morceaux.unshift('⚠️ arrivé dans les spams')
           if (adresse) morceaux.push(adresse)
           const { error: erreurDemande } = await admin.from('impressions_demandes').insert({
             id,
