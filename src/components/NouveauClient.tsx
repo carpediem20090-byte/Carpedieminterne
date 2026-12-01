@@ -5,6 +5,9 @@ import { carteFidelitePdf } from '../lib/clients/carte'
 // Création d'un client au comptoir (sans appli) + impression de sa carte de fidélité.
 // Utilisé par la page Clients et par le choix du client dans le Panier cave.
 
+/** Carte de fidélité papier : en pause (demande du patron, 1er déc. 2026) — priorité à l'appli cigares. Mettre à true pour la réactiver. */
+export const CARTE_PAPIER = false
+
 
 export function NouveauClient({ fermer, cree }: { fermer: () => void; cree: (c: ClientCree) => void }) {
   const [prenom, setPrenom] = useState('')
@@ -34,11 +37,11 @@ export function NouveauClient({ fermer, cree }: { fermer: () => void; cree: (c: 
               <p className="text-5xl font-bold text-havane">{fait.numero}</p>
             </div>
             <p className="text-sm text-encre/70">
-              Donnez-lui sa carte (ou dites-lui simplement son n°). S'il veut l'appli un jour : il se connecte avec
+              Dites-lui son n° client. S'il veut l'appli un jour : il se connecte avec
               « {fait.nom} » et le mot de passe <b>{fait.mot_de_passe}</b>.
             </p>
-            <button onClick={() => imprimerCarte({ nom: fait.nom, numero: fait.numero, member_code: fait.member_code })}
-              className="w-full rounded-xl bg-laiton text-white font-semibold py-3">🪪 Imprimer sa carte</button>
+            {CARTE_PAPIER && <button onClick={() => imprimerCarte({ nom: fait.nom, numero: fait.numero, member_code: fait.member_code })}
+              className="w-full rounded-xl bg-laiton text-white font-semibold py-3">🪪 Imprimer sa carte</button>}
             <button onClick={() => cree(fait)} className="w-full rounded-xl bg-havane text-white font-semibold py-3">Ouvrir sa fiche</button>
           </>
         ) : (
@@ -47,7 +50,7 @@ export function NouveauClient({ fermer, cree }: { fermer: () => void; cree: (c: 
               <h2 className="text-lg font-semibold text-havane">＋ Nouveau client</h2>
               <button onClick={fermer} className="text-sm text-encre/60 underline">Fermer</button>
             </div>
-            <p className="text-xs text-encre/60">Pour un client sans appli : il aura un n° client et une carte à présenter.</p>
+            <p className="text-xs text-encre/60">Pour un client sans smartphone : il aura un n° client à donner au comptoir. Sinon, proposez-lui plutôt l'appli (affiche QR).</p>
             <div className="grid grid-cols-2 gap-2">
               <input value={prenom} onChange={e => setPrenom(e.target.value)} placeholder="Prénom" autoFocus autoCapitalize="words"
                 className="rounded-lg border border-gray-300 px-3 py-3 focus:outline-none focus:ring-2 focus:ring-havane" />

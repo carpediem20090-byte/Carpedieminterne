@@ -5,7 +5,7 @@ import {
   chercherClients, clientsRecents, codeDepuisQr, ficheClient, modifierClient, motDePasseClient, nomClient, nomFiche,
   type AchatCigare, type ClientCollection, type FicheClient,
 } from '../lib/collectionClients'
-import { NouveauClient, imprimerCarte } from '../components/NouveauClient'
+import { NouveauClient, imprimerCarte, CARTE_PAPIER } from '../components/NouveauClient'
 import { ScanQr } from '../components/ChoixClientCollection'
 import { eur } from './PanierCave'
 
@@ -165,11 +165,11 @@ function Fiche({ code, retour }: { code: string; retour: () => void }) {
             </p>
           </div>
         </div>
-        <div className="mt-3 grid grid-cols-2 gap-2">
+        <div className={`mt-3 grid gap-2 ${CARTE_PAPIER ? 'grid-cols-2' : 'grid-cols-1'}`}>
           <button onClick={() => navigate('/panier', { state: { client: { code: f.member_code, nom } } })}
             className="rounded-xl bg-havane text-white font-semibold py-3">🛒 Faire son panier</button>
-          <button onClick={() => imprimerCarte({ nom, numero: f.numero, member_code: f.member_code })}
-            className="rounded-xl bg-laiton text-white font-semibold py-3">🪪 Sa carte</button>
+          {CARTE_PAPIER && <button onClick={() => imprimerCarte({ nom, numero: f.numero, member_code: f.member_code })}
+            className="rounded-xl bg-laiton text-white font-semibold py-3">🪪 Sa carte</button>}
         </div>
       </section>
 
