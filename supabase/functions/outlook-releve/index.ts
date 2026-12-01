@@ -1,5 +1,5 @@
 // Carpe Diem — Gestion interne
-// Relève de la boîte Outlook des impressions (toutes les 2 min via pg_cron,
+// Relève de la boîte Outlook des impressions (toutes les 20 s via pg_cron,
 // ou à la demande depuis l'appli). Lecture seule : rien n'est envoyé,
 // déplacé ni supprimé dans la boîte.
 //

@@ -101,7 +101,7 @@ export default function ConnexionOutlook({ apresReleve }: { apresReleve: () => v
   const resume = !etat
     ? '📧 Mails d’impression'
     : c
-      ? `📧 Mails : ${c.derniere_erreur ? '⚠️ problème' : 'relevés toutes les 2 min'}`
+      ? `📧 Mails : ${c.derniere_erreur ? '⚠️ problème' : 'relevés toutes les 20 s'}`
       : '📧 Mails : boîte non connectée'
 
   return (
