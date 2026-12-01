@@ -9,6 +9,7 @@ export type Outil = { to: string; label: string; court: string; icon: string; pa
 
 export const OUTILS: Outil[] = [
   { to: '/panier', label: 'Panier cave (scan cigares)', court: 'Cave', icon: '🛒', description: 'Scanner les cigares d’un client' },
+  { to: '/clients', label: 'Clients (fichier, visites, idées)', court: 'Clients', icon: '👤', description: 'Retrouver un client sans lui demander son nom' },
   { to: '/impressions', label: 'Impressions clients', court: 'Impressions', icon: '🖨️', description: 'Documents envoyés par QR code ou par mail' },
   { to: '/releve', label: 'Relève (messages de l’équipe)', court: 'Relève', icon: '📋' },
   { to: '/colis', label: 'Colis clients (point relais)', court: 'Colis', icon: '📦' },
@@ -28,7 +29,7 @@ export const OUTILS: Outil[] = [
 ]
 
 /** Grandes tuiles de l'accueil. */
-export const ACCUEIL = ['/panier', '/impressions', '/etiquettes']
+export const ACCUEIL = ['/clients', '/panier', '/impressions', '/etiquettes']
 /** Onglets de la barre du bas (entre « Accueil » et « Plus »). */
 export const BARRE = ['/panier', '/impressions', '/etiquettes']
 

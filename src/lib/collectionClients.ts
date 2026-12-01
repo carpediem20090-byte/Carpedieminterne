@@ -6,6 +6,9 @@ import { CAVE_KEY, CAVE_URL } from './etiquettes/cave'
 
 export type ClientCollection = {
   member_code: string
+  numero?: number | null
+  appli?: boolean
+  derniere_visite?: string | null
   nom: string | null
   pseudo: string | null
   email: string | null
@@ -54,3 +57,47 @@ export type VisiteClient = { id: string | null; lignes: { code: string; num: str
 export async function debloquerCartes(client: string, codes: string[], visite?: VisiteClient): Promise<{ cigares: number; nouveaux: number }> {
   return relais({ action: 'debloquer', client, codes, visite })
 }
+
+/* ---------- Fichier clients (page Clients) ---------- */
+
+export type LigneVisite = { code: string; nom: string; num: string | null; qte: number; prix: number; cigar_id?: string | null }
+export type Visite = { id: string; at: string; total: number; nb_articles: number; lignes: LigneVisite[] }
+export type AchatCigare = {
+  cigar_id: string; marque: string; nom: string; format: string | null; origine: string | null; force: number | null
+  fois: number; dernier: string; codes: string[]
+}
+export type FicheClient = {
+  member_code: string; numero: number | null; prenom: string | null; nom: string | null; pseudo: string | null
+  telephone: string | null; identifiant: string | null; appli: boolean; cree_par_equipe: boolean; inscrit_le: string
+  visites: Visite[]; achats: AchatCigare[]; degustations: number
+}
+
+export async function clientsRecents(): Promise<ClientCollection[]> {
+  const r = await relais<{ clients: ClientCollection[] }>({ action: 'recents' })
+  return r.clients ?? []
+}
+
+export async function ficheClient(code: string): Promise<FicheClient> {
+  const r = await relais<{ fiche: FicheClient }>({ action: 'fiche', client: code })
+  return { ...r.fiche, visites: (r.fiche.visites ?? []).map(v => ({ ...v, total: Number(v.total) || 0 })), achats: r.fiche.achats ?? [] }
+}
+
+export type ClientCree = { member_code: string; numero: number; nom: string; identifiant: string; mot_de_passe: string }
+
+/** Client créé au comptoir (sans appli) : il a tout de suite un n° client et une carte. */
+export async function creerClient(prenom: string, nom: string, telephone: string): Promise<ClientCree> {
+  const r = await relais<{ client: ClientCree }>({ action: 'creer', prenom, nom, telephone })
+  return r.client
+}
+
+export async function modifierClient(code: string, champs: { prenom?: string; nom?: string; telephone?: string | null }): Promise<void> {
+  await relais({ action: 'modifier', client: code, ...champs })
+}
+
+/** Nouveau mot de passe (client qui a perdu son accès à l'appli). Renvoie l'identifiant de connexion. */
+export async function motDePasseClient(code: string, motDePasse: string): Promise<string> {
+  const r = await relais<{ identifiant: string }>({ action: 'motdepasse', client: code, mot_de_passe: motDePasse })
+  return r.identifiant
+}
+
+export const nomFiche = (f: FicheClient) => [f.prenom, f.nom].filter(Boolean).join(' ') || f.pseudo || `Client ${f.numero ?? ''}`

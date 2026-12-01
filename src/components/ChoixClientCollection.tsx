@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { chercherClients, codeDepuisQr, nomClient, type ClientCollection, type ClientPanier } from '../lib/collectionClients'
+import { NouveauClient } from './NouveauClient'
 
 // Choisir le client d'un panier cave, pour allumer ses cartes de collection dans l'appli cigares :
 // on scanne le QR de sa carte client (dans son appli), ou on le cherche par nom / téléphone / e-mail.
@@ -9,6 +10,7 @@ export default function ChoixClientCollection({ fermer, choisir }: { fermer: () 
   const [charge, setCharge] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
   const [scan, setScan] = useState(false)
+  const [creation, setCreation] = useState(false)
 
   useEffect(() => {
     const t = q.trim()
@@ -42,6 +44,7 @@ export default function ChoixClientCollection({ fermer, choisir }: { fermer: () 
   }
 
   if (scan) return <ScanQr fermer={() => setScan(false)} lu={qrLu} />
+  if (creation) return <NouveauClient fermer={() => setCreation(false)} cree={c => choisir({ code: c.member_code, nom: c.nom })} />
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center" onClick={fermer}>
@@ -55,19 +58,19 @@ export default function ChoixClientCollection({ fermer, choisir }: { fermer: () 
         <button onClick={() => { setErreur(null); setScan(true) }} className="w-full rounded-xl bg-laiton text-white font-semibold py-3.5">
           📷 Scanner sa carte client
         </button>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Ou chercher : nom, téléphone, e-mail…" autoFocus
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Ou : n° client, téléphone (4 derniers chiffres), nom…" autoFocus
           className="w-full rounded-lg border border-gray-300 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-havane" />
         {charge && <p className="text-sm text-encre/50">Recherche…</p>}
         {erreur && <p className="text-sm text-corail">{erreur}</p>}
         {!charge && q.trim().length >= 2 && !res.length && !erreur && (
-          <p className="text-sm text-encre/50">Aucun client trouvé. Le client doit d'abord créer son compte dans l'appli cigares.</p>
+          <p className="text-sm text-encre/50">Aucun client trouvé. <button onClick={() => setCreation(true)} className="text-havane font-semibold underline">＋ Créer ce client</button></p>
         )}
         <div className="divide-y">
           {res.map(c => (
             <button key={c.member_code} onClick={() => choisir({ code: c.member_code, nom: nomClient(c) })}
               className="w-full text-left py-2.5 flex items-center justify-between gap-3">
               <span className="min-w-0">
-                <span className="block text-sm font-medium truncate">{nomClient(c)}</span>
+                <span className="block text-sm font-medium truncate">{c.numero ? <span className="text-havane font-bold">{c.numero} · </span> : null}{nomClient(c)}</span>
                 <span className="block text-xs text-encre/50 truncate">{[c.telephone, c.email].filter(Boolean).join(' · ')}</span>
               </span>
               <span className="shrink-0 text-xs text-laiton">{c.cartes} carte{c.cartes > 1 ? 's' : ''}</span>
@@ -82,7 +85,7 @@ export default function ChoixClientCollection({ fermer, choisir }: { fermer: () 
 type Detecteur = { detect: (s: CanvasImageSource) => Promise<{ rawValue: string }[]> }
 
 /* Lecture du QR de la carte client (détecteur natif du téléphone, sinon zxing). */
-function ScanQr({ fermer, lu }: { fermer: () => void; lu: (texte: string) => void }) {
+export function ScanQr({ fermer, lu }: { fermer: () => void; lu: (texte: string) => void }) {
   const video = useRef<HTMLVideoElement>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const cb = useRef(lu); cb.current = lu

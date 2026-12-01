@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { eanBits, codeOk } from '../lib/etiquettes/dessin'
 import ChoixClientCollection from '../components/ChoixClientCollection'
 import { debloquerCartes, type ClientPanier } from '../lib/collectionClients'
@@ -88,6 +89,20 @@ export default function PanierCave() {
   const [derniereVente, setDerniereVente] = useState<{ resume: string; collection: string | null } | null>(null)
   const [choixClient, setChoixClient] = useState(false)
   const { profile } = useAuth()
+  const location = useLocation()
+  const navigate = useNavigate()
+
+  // Arrivée depuis la fiche d'un client (page Clients) : nouveau panier déjà à son nom.
+  useEffect(() => {
+    const c = (location.state as { client?: ClientPanier } | null)?.client
+    if (!c) return
+    const vide = paniers.find(p => !p.lignes.length && !p.client)
+    const p = vide ? { ...vide, client: c, nom: c.nom } : { ...nouveau(paniers.length + 1), client: c, nom: c.nom }
+    setPaniers(ps => vide ? ps.map(x => x.id === p.id ? p : x) : [...ps, p])
+    setActifId(p.id)
+    navigate('/panier', { replace: true, state: null })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.state])
 
   useEffect(() => { try { localStorage.setItem(CLE, JSON.stringify(paniers)) } catch { /* rien */ } }, [paniers])
 

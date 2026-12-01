@@ -82,6 +82,14 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
 - (30 nov.) Chaque vente au nom d'un client envoie aussi le passage en caisse (id de la vente `ventes_cave`, lignes, total, nb articles) : historique des visites du client dans l'admin de l'appli cigares (table `shop_visits`, relais v2).
 - Passe par le relais `collection-relais` (fonction Supabase de l'appli cigares) : il vérifie le jeton de l'appli interne (compte avec fiche `profiles`), puis agit avec la clé serveur. Aucune clé secrète dans ce dépôt. Code : `src/lib/collectionClients.ts`, `src/components/ChoixClientCollection.tsx`.
 
+## Clients (1er déc. 2026, en production)
+
+- Demande du patron : **une seule appli pour l'équipe** (l'interne) ; l'appli cigares ne sert plus qu'aux clients (carnet, cave, collection, carte). Le fichier clients reste dans l'appli cigares (comptes clients) et l'interne y accède par le relais `collection-relais` **v3** (réservé aux comptes de l'équipe, clé serveur côté cigares).
+- Page `/clients` (`src/pages/Clients.tsx`, tuile sur l'accueil) : **retrouver un client sans lui demander son nom** — 📷 scanner sa carte (QR `CDCLIENT:` de l'appli ou de la carte papier), **n° client court** (1001, 1002… colonne `profiles.numero_client` dans l'appli cigares, affiché en grand sur « Ma carte »), **4 derniers chiffres du téléphone** (ou le n° entier, +33 compris), nom ; sans rien taper : « Vus récemment en caisse ».
+- Fiche : n° en gros, téléphone, appli oui/non, nb visites + total dépensé ; « Ce qu'il aime » (force moyenne, pays, marque d'après ses achats) ; « 💡 À lui proposer » (fiches étiquettes rayon Cigares : même pays ou même marque, force ±1, jamais acheté) ; « Ses visites » (date, heure, montant, lignes) ; « Ses cigares » ; boutons 🛒 Faire son panier (ouvre le Panier cave avec un panier déjà à son nom, via `location.state.client`), 🪪 Sa carte (PDF A4 : 2 cartes 85,6 × 54 mm à découper, logo + nom + n° + QR, `src/lib/clients/carte.ts`), ✏️ modifier nom/téléphone, 🔑 nouveau mot de passe appli.
+- **Client créé par l'équipe** (clientèle âgée sans appli) : « ＋ Nouveau client » (page Clients ou choix du client dans le Panier cave, `src/components/NouveauClient.tsx`) → vrai compte dans l'appli cigares (identifiant prenom.nom, mot de passe 6 chiffres affiché, `cree_par_equipe`), n° client tout de suite, carte à imprimer.
+- Côté appli cigares : fonctions `shop_find_client` (n° / carte / nom sans accents / téléphone / e-mail, admins exclus), `shop_recent_clients`, `shop_client_file`, `shop_update_client` (service_role seulement) ; migration `20261201_fichier_clients_interne.sql` dans le dépôt La-Cave-du-Carpe-Diem.
+
 ## Marchés (24 nov. 2026, en production)
 
 - Pour la patronne qui vend sur des marchés (souvent plusieurs jours). Page `/marche` (menu « Plus » → « 🧺 Marchés »). Code : `src/pages/Marche.tsx` (réutilise scanner, quantité, QR du Panier cave, exportés depuis `PanierCave.tsx`).
