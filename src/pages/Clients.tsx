@@ -61,15 +61,21 @@ function Recherche({ ouvrir }: { ouvrir: (code: string) => void }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-havane">👤 Clients</h1>
-        <button onClick={() => setCreation(true)} className="rounded-xl bg-havane text-white px-4 py-2.5 text-sm font-semibold">＋ Nouveau client</button>
+
       </div>
 
-      <button onClick={() => { setErreur(null); setScan(true) }} className="w-full rounded-2xl bg-laiton text-white font-semibold py-4 text-lg">
-        📷 Scanner sa carte
-      </button>
-      <input value={q} onChange={e => setQ(e.target.value)} inputMode="search" autoComplete="off"
-        placeholder="N° client, téléphone (4 derniers chiffres) ou nom"
-        className="w-full rounded-2xl border-2 border-havane/30 px-4 py-3.5 text-lg focus:outline-none focus:border-havane" />
+      <div className="grid grid-cols-2 gap-2">
+        <button onClick={() => { setErreur(null); setScan(true) }} className="rounded-2xl bg-laiton text-white font-semibold py-4 px-2 text-lg leading-tight">
+          📷 Flasher son QR<span className="block text-xs font-normal opacity-90">il a l'appli</span>
+        </button>
+        <button onClick={() => setCreation(true)} className="rounded-2xl bg-havane text-white font-semibold py-4 px-2 text-lg leading-tight">
+          ＋ Créer son compte<span className="block text-xs font-normal opacity-90">pas d'appli, pas de mot de passe</span>
+        </button>
+      </div>
+      <label className="block text-sm font-medium">Déjà client ? Son code (4 chiffres) ou les 4 derniers chiffres de son téléphone</label>
+      <input value={q} onChange={e => setQ(e.target.value)} inputMode="numeric" autoComplete="off"
+        placeholder="ex. 1012 ou 2958"
+        className="w-full rounded-2xl border-2 border-havane/30 px-4 py-3.5 text-2xl tracking-widest text-center focus:outline-none focus:border-havane" />
 
       {erreur && <p className="text-sm text-corail">{erreur}</p>}
       <div className="flex items-baseline justify-between">
@@ -78,7 +84,7 @@ function Recherche({ ouvrir }: { ouvrir: (code: string) => void }) {
       {res && !charge && res.length === 0 && (
         <div className="rounded-xl bg-white border p-4 text-sm space-y-2">
           <p>Aucun client trouvé.</p>
-          <button onClick={() => setCreation(true)} className="text-havane font-semibold underline">＋ Créer ce client</button>
+          <button onClick={() => setCreation(true)} className="text-havane font-semibold underline">＋ Créer son compte</button>
         </div>
       )}
       {!res && recents === null && <p className="text-sm text-encre/50">Chargement…</p>}
@@ -98,7 +104,8 @@ function Recherche({ ouvrir }: { ouvrir: (code: string) => void }) {
         ))}
       </div>
 
-      {creation && <NouveauClient fermer={() => setCreation(false)} cree={c => { setCreation(false); ouvrir(c.member_code) }} />}
+      {creation && <NouveauClient fermer={() => setCreation(false)} cree={c => { setCreation(false); ouvrir(c.member_code) }}
+        existant={c => { setCreation(false); ouvrir(c.member_code) }} />}
     </div>
   )
 }

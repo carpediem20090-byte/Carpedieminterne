@@ -44,22 +44,29 @@ export default function ChoixClientCollection({ fermer, choisir }: { fermer: () 
   }
 
   if (scan) return <ScanQr fermer={() => setScan(false)} lu={qrLu} />
-  if (creation) return <NouveauClient fermer={() => setCreation(false)} cree={c => choisir({ code: c.member_code, nom: c.nom })} />
+  if (creation) return <NouveauClient fermer={() => setCreation(false)} cree={c => choisir({ code: c.member_code, nom: c.nom })}
+    existant={c => choisir({ code: c.member_code, nom: nomClient(c) })} />
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center" onClick={fermer}>
       <div className="bg-white w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl p-4 space-y-3 max-h-[85vh] overflow-y-auto"
         style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }} onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between">
-          <h2 className="font-semibold text-havane">👤 Client (collection)</h2>
+          <h2 className="font-semibold text-havane">👤 Le client</h2>
           <button onClick={fermer} className="text-sm text-encre/60 underline">Fermer</button>
         </div>
-        <p className="text-xs text-encre/60">Les cigares de ce panier s'ajouteront à la collection du client dans son appli (sans prix ni quantité).</p>
-        <button onClick={() => { setErreur(null); setScan(true) }} className="w-full rounded-xl bg-laiton text-white font-semibold py-3.5">
-          📷 Scanner sa carte client
-        </button>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Ou : n° client, téléphone (4 derniers chiffres), nom…" autoFocus
-          className="w-full rounded-lg border border-gray-300 px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-havane" />
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={() => { setErreur(null); setScan(true) }} className="rounded-xl bg-laiton text-white font-semibold py-4 px-2 leading-tight">
+            📷 Flasher son QR<span className="block text-xs font-normal opacity-90">il a l'appli</span>
+          </button>
+          <button onClick={() => setCreation(true)} className="rounded-xl bg-havane text-white font-semibold py-4 px-2 leading-tight">
+            ＋ Créer son compte<span className="block text-xs font-normal opacity-90">pas d'appli, pas de mot de passe</span>
+          </button>
+        </div>
+        <label className="block text-sm font-medium pt-1">Déjà client ? Son code (4 chiffres) ou les 4 derniers chiffres de son téléphone</label>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="ex. 1012 ou 2958" inputMode="numeric"
+          className="w-full rounded-xl border-2 border-havane/30 px-4 py-3 text-2xl tracking-widest text-center focus:outline-none focus:border-havane" />
+        <p className="text-xs text-encre/50">Le nom marche aussi (clavier normal).</p>
         {charge && <p className="text-sm text-encre/50">Recherche…</p>}
         {erreur && <p className="text-sm text-corail">{erreur}</p>}
         {!charge && q.trim().length >= 2 && !res.length && !erreur && (
@@ -71,7 +78,7 @@ export default function ChoixClientCollection({ fermer, choisir }: { fermer: () 
               className="w-full text-left py-2.5 flex items-center justify-between gap-3">
               <span className="min-w-0">
                 <span className="block text-sm font-medium truncate">{c.numero ? <span className="text-havane font-bold">{c.numero} · </span> : null}{nomClient(c)}</span>
-                <span className="block text-xs text-encre/50 truncate">{[c.telephone, c.email].filter(Boolean).join(' · ')}</span>
+                <span className="block text-xs text-encre/50 truncate">{c.telephone ? 'tél. …' + c.telephone.replace(/\D/g, '').slice(-4) : 'pas de téléphone'}{c.appli ? ' · 📱 appli' : ''}</span>
               </span>
               <span className="shrink-0 text-xs text-laiton">{c.cartes} carte{c.cartes > 1 ? 's' : ''}</span>
             </button>
