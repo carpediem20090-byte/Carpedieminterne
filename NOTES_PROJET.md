@@ -166,6 +166,7 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
 - Fait le 19 nov. : Davidoff Year of Sheep (édition 2027, pyramide 171 × 52) — n° 467, code 3100000025663, 62 €. Origine Rép. dom., compo Équateur / Équateur / Rép. dom. (1 vendeur + cohérent avec Year of the Horse 2026), force laissée vide, temps ≈ 75 min. Appli cigares : fiche existante « Year of the Sheep » complétée (était vide) + code-barres relié.
 - Fait le 27 nov. : Diplomáticos Cancilleres — n° 495, code 3100000026080, 15,90 € (famille caisse CIGARES AUTRE). Cuba, compo Cuba ×3, force 4 reprise de l'appli cigares, temps ≈ 50 min (Centro Finos 130 × 50). Appli cigares : fiche existante reliée au code, remise en stock.
 - Fait le 28 nov. : Esteli Club N°0 — n° 497, code 3100000026103, 7,50 € ; Esteli Club N°3 — n° 500, code 3100000026110, 6,20 €. Nicaragua seulement (format, force, compo inconnus → vides). Appli cigares : fiches archivées « Esteli Club No.0 » et « No.3 » réactivées, « à vérifier » vidés, code relié.
+- Fait le 2 déc. : liste caisse CBD (famille PAPY CBD, 26 lignes) → 26 articles ajoutés, nouveau rayon **« CBD »**, marque « Papy CBD », nom = désignation caisse sans le préfixe « Papy CBD » (poids écrit « 5 g »). Deux codes différents pour « Hash Nitro 2 g » (…463 et …456), gardés tous les deux.
 
 ## Hors appli (fichiers faits par Claude)
 
