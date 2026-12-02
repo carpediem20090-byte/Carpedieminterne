@@ -30,6 +30,11 @@ const CLE = 'cd_paniers_cave'
 export const eur = (p: number) => (Number(p) || 0).toFixed(2).replace('.', ',') + ' €'
 export const sansAccents = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 export const norm = (c: string) => { c = String(c || '').replace(/\D/g, ''); return c.length === 12 ? '0' + c : c }
+/** Code à envoyer à la caisse : EXACTEMENT celui de la fiche (liste caisse Bimedia), jamais la clé interne.
+ *  Ex. Oliva G Robusto = « 814539011624 » (12 chiffres) en caisse ; la clé interne « 0814539011624 » n'y existe pas
+ *  et la caisse ignore l'article sans rien dire (bug du 2 déc. 2026 : 4 Oliva perdus dans le QR). */
+export const codeCaisse = (produits: Map<string, Produit>, cle: string) =>
+  String(produits.get(cle)?.code ?? cle).replace(/\D/g, '') || cle
 // UPC-E (8 chiffres, petits codes « compressés ») → UPC-A (12 chiffres)
 export function upcEversA(e: string): string | null {
   if (!/^[01]\d{7}$/.test(e)) return null
@@ -179,7 +184,7 @@ export default function PanierCave() {
   const resultats = useMemo(() => chercherProduits(produits.values(), recherche), [recherche, produits])
 
   async function enregistrer(mode: 'codes' | 'qr'): Promise<Fin> {
-    const lignes = actif.lignes.map(l => { const p = produits.get(l.code); return { code: l.code, num: p?.num ?? null, nom: nomProduit(p), prix: p?.prix || 0, qte: l.qte } })
+    const lignes = actif.lignes.map(l => { const p = produits.get(l.code); return { code: codeCaisse(produits, l.code), num: p?.num ?? null, nom: nomProduit(p), prix: p?.prix || 0, qte: l.qte } })
     const { data: vente, error } = await supabase.from('ventes_cave').insert({
       vendu_par: profile?.id, client: actif.client?.nom ?? actif.nom, lignes, nb_articles: nbArticles, total: Math.round(total * 100) / 100, mode,
     }).select('id').single()
@@ -187,7 +192,7 @@ export default function PanierCave() {
     if (actif.client) {
       try {
         // + historique des visites du client dans l'appli cigares (date, articles, montant)
-        const r = await debloquerCartes(actif.client.code, actif.lignes.map(l => l.code), {
+        const r = await debloquerCartes(actif.client.code, actif.lignes.map(l => codeCaisse(produits, l.code)), {
           id: (vente as { id?: string } | null)?.id ?? null, lignes, total: Math.round(total * 100) / 100, nb_articles: nbArticles,
         })
         collection = r.cigares
@@ -687,7 +692,7 @@ export function QrUnique({ panier, produits, retour, fini, total, enCours, apres
   }, [largeur])
   const PAR_QR = parQr === -1 ? autoN : parQr || 150 // limite technique d’un QR ≈ 200 articles
   const exclus = panier.lignes.filter(l => !codeOk(l.code) || produits.get(l.code)?.a_verifier)
-  const codes = panier.lignes.filter(l => !exclus.includes(l)).flatMap(l => Array(l.qte).fill(norm(l.code)) as string[])
+  const codes = panier.lignes.filter(l => !exclus.includes(l)).flatMap(l => Array(l.qte).fill(codeCaisse(produits, l.code)) as string[])
   const paquets: string[][] = []
   for (let k = 0; k < codes.length; k += PAR_QR) paquets.push(codes.slice(k, k + PAR_QR))
   const nb = paquets.length, ici = paquets[Math.min(page, nb - 1)] || []
@@ -710,6 +715,18 @@ export function QrUnique({ panier, produits, retour, fini, total, enCours, apres
         {nb > 1 && <p className="text-sm font-semibold text-laiton">QR {page + 1} sur {nb} · {ici.length} article{ici.length > 1 ? 's' : ''}</p>}
         {ici.length ? <QrCanvas texte={ici.join(SEPARATEUR)} /> : <p className="text-sm text-encre/50">Aucun article lisible.</p>}
         <p className="text-sm text-encre/70">Au total, la caisse doit afficher <b>{codes.length} article{codes.length > 1 ? 's' : ''}</b> pour <b>{eur(montant)}</b>.</p>
+        {/* Contrôle ligne par ligne : si la caisse n'affiche pas exactement ça, ne pas encaisser */}
+        <ul className="w-full max-w-md text-left text-xs rounded-lg border border-gray-200 divide-y">
+          {panier.lignes.filter(l => !exclus.includes(l)).map(l => {
+            const p = produits.get(l.code)
+            return (
+              <li key={l.code} className="flex justify-between gap-2 px-2 py-1">
+                <span className="truncate"><b>{l.qte} ×</b> {p?.num ? `N° ${p.num} ` : ''}{nomProduit(p)}</span>
+                <span className="shrink-0 text-encre/50">{eur((p?.prix || 0) * l.qte)}</span>
+              </li>
+            )
+          })}
+        </ul>
         {exclus.length > 0 && <p className="text-xs text-corail">⚠️ {exclus.length} article(s) avec un code à vérifier ne sont pas dans le QR : à passer à la main.</p>}
         {apres && page === nb - 1 && apres}
         <p className="text-[10px] text-encre/30">affichage v4 · densité {window.devicePixelRatio}</p>
