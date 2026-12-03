@@ -208,10 +208,12 @@ Deno.serve(async (req) => {
       bodyPreview: string | null
       spam?: boolean
     }
+    // Les 100 PLUS RÉCENTS de chaque dossier (avant : les 50 plus anciens →
+    // au-delà de 50 mails dans la boîte, les nouveaux n'étaient plus jamais lus).
     const mails: Mail[] = []
     for (const dossier of ['inbox', 'junkemail']) {
       const liste = await graph(
-        `/me/mailFolders/${dossier}/messages?$filter=${filtre}&$orderby=receivedDateTime asc&$top=50&$select=id,subject,from,receivedDateTime,bodyPreview`,
+        `/me/mailFolders/${dossier}/messages?$filter=${filtre}&$orderby=receivedDateTime desc&$top=100&$select=id,subject,from,receivedDateTime,bodyPreview`,
         acces,
       )
       for (const m of (liste.value ?? []) as Mail[]) mails.push({ ...m, spam: dossier === 'junkemail' })

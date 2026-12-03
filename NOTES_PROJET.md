@@ -190,3 +190,4 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
 - Les mises à jour ont été faites en base uniquement là où le champ était vide (rien d'écrasé).
 
 - Impressions : demandes + fichiers effacés 48 h après arrivée (outlook-releve v8 toutes les 20 s, migration 0038 ; aussi à l’ouverture de l’onglet). Journal impressions_mails gardé 7 j.
+- **Bug corrigé 3 déc.** : la relève lisait les 50 mails les plus ANCIENS de la fenêtre → au-delà de 50 mails dans la boîte (atteint le 1er déc. 18 h), plus rien de nouveau. Maintenant les 100 plus récents par dossier (outlook-releve v9). 32 mails en retard récupérés.
