@@ -669,16 +669,14 @@ const SEPARATEUR = '\r'
 // « Auto » (par défaut) : autant d'articles que possible tant que chaque case du QR reste assez grosse
 // à l'écran pour la douchette (MODULE_MIN px) — un petit écran d'iPhone aura donc plus de QR qu'un grand Android.
 // « Tout » = un seul QR, quitte à avoir des cases très fines.
-const CHOIX_QR = [-1, 10, 20, 30, 0] as const // -1 = auto, 0 = tout
+const CHOIX_QR = [-1, 10, 20, 30] as const // -1 = auto (« Tout » retiré le 3 déc. 2026 : QR trop dense, illisible en caisse)
 const MODULE_MIN = 5 // taille mini d'une case du QR, en px CSS (≈ 0,8 mm)
 const CLE_QR = 'cd_panier_par_qr'
 export function QrUnique({ panier, produits, retour, fini, total, enCours, apres }: {
   panier: Panier; produits: Map<string, Produit>; retour: () => void; fini: () => void; total: number; enCours: boolean
   apres?: ReactNode // rappel affiché sous le dernier QR (ex. montants à taper à la main en caisse)
 }) {
-  const [page, setPage] = useState(0)
   const [parQr, setParQr] = useState<number>(() => { try { const r = localStorage.getItem(CLE_QR), v = Number(r); return r !== null && CHOIX_QR.includes(v as never) ? v : -1 } catch { return -1 } })
-  useEffect(() => { try { localStorage.setItem(CLE_QR, String(parQr)) } catch { /* rien */ } setPage(0) }, [parQr])
   const largeur = useLargeurEcran()
   const [autoN, setAutoN] = useState(8)
   useEffect(() => {
@@ -686,61 +684,96 @@ export function QrUnique({ panier, produits, retour, fini, total, enCours, apres
     import('qrcode').then(Q => {
       const maxCases = Math.floor(largeur / MODULE_MIN) - 8
       const taille = (n: number) => Q.create(Array(n).fill('0000000000000').join(SEPARATEUR), { errorCorrectionLevel: 'L' }).modules.size
-      let n = 1; while (n < 150 && taille(n + 1) <= maxCases) n++
+      let n = 1; while (n < 60 && taille(n + 1) <= maxCases) n++
       setAutoN(n)
     }).catch(() => { /* rien */ })
   }, [largeur])
-  const PAR_QR = parQr === -1 ? autoN : parQr || 150 // limite technique d’un QR ≈ 200 articles
+  const PAR_QR = parQr === -1 ? autoN : parQr
   const exclus = panier.lignes.filter(l => !codeOk(l.code) || produits.get(l.code)?.a_verifier)
   const codes = panier.lignes.filter(l => !exclus.includes(l)).flatMap(l => Array(l.qte).fill(codeCaisse(produits, l.code)) as string[])
   const paquets: string[][] = []
   for (let k = 0; k < codes.length; k += PAR_QR) paquets.push(codes.slice(k, k + PAR_QR))
-  const nb = paquets.length, ici = paquets[Math.min(page, nb - 1)] || []
+  const nb = paquets.length
   const montant = total - exclus.reduce((s, l) => s + (produits.get(l.code)?.prix || 0) * l.qte, 0)
+
+  // Où on en est (QR déjà bipés) : gardé sur le téléphone, pour reprendre au bon QR si l'écran se ferme
+  // (ex. marché de 12 QR) sans jamais repasser un QR deux fois.
+  const cleSuivi = 'cd_qr_suivi_' + empreinte(PAR_QR + '|' + codes.join(','))
+  const [page, setPageBrut] = useState(0)
+  useEffect(() => { try { const v = Number(localStorage.getItem(cleSuivi)); setPageBrut(Number.isFinite(v) && v > 0 && v < nb ? v : 0) } catch { setPageBrut(0) } }, [cleSuivi, nb])
+  const setPage = (n: number) => { setPageBrut(n); try { localStorage.setItem(cleSuivi, String(n)) } catch { /* rien */ } }
+  const ici = paquets[Math.min(page, nb - 1)] || []
   useEcranAllume()
+
+  // Contenu du QR affiché, regroupé par article : on vérifie que la caisse l'a bien ajouté
+  const contenu = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const c of ici) m.set(c, (m.get(c) ?? 0) + 1)
+    const parCaisse = new Map(panier.lignes.map(l => [codeCaisse(produits, l.code), produits.get(l.code)]))
+    return [...m.entries()].map(([c, q]) => ({ code: c, qte: q, p: parCaisse.get(c) }))
+  }, [ici, panier.lignes, produits])
+
+  function finir() { try { localStorage.removeItem(cleSuivi) } catch { /* rien */ } fini() }
 
   return (
     <div className="fixed inset-0 z-50 bg-white flex flex-col" style={{ paddingTop: 'env(safe-area-inset-top)' }}>
-      <div className="flex items-center justify-between px-4 py-3 border-b">
-        <button onClick={retour} className="text-sm text-havane underline">← Codes un par un</button>
-        <span className="text-sm font-medium">{panier.nom}{nb > 1 ? ` · QR ${page + 1} / ${nb}` : ''}</span>
+      <div className="shrink-0 flex items-center justify-between px-4 py-2 border-b">
+        <button onClick={retour} className="text-sm text-havane underline">← Retour</button>
+        <span className="text-sm font-medium truncate ml-2">{panier.nom}</span>
       </div>
-      <div className="flex-1 flex flex-col items-center justify-center px-2 gap-3 text-center">
-        <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs">
-          <span className="text-encre/60">Articles par QR :</span>
-          {CHOIX_QR.map(c => (
-            <button key={c} onClick={() => setParQr(c)} className={`rounded-full px-2.5 py-1 border ${parQr === c ? 'bg-havane text-white border-havane' : 'border-gray-300'}`}>{c === -1 ? 'Auto' : c || 'Tout'}</button>
-          ))}
+      {nb > 1 && (
+        <div className="shrink-0 px-3 pt-2">
+          <p className="text-center text-lg font-bold text-havane">QR {page + 1} sur {nb}</p>
+          {/* une case par QR : vert = déjà bipé, bleu = celui à l'écran ; toucher une case pour y aller */}
+          <div className="mt-1 flex flex-wrap justify-center gap-1">
+            {paquets.map((_, k) => (
+              <button key={k} onClick={() => setPage(k)} aria-label={`QR ${k + 1}`}
+                className={`h-7 min-w-7 px-1.5 rounded text-xs font-semibold ${k === page ? 'bg-havane text-white' : k < page ? 'bg-green-600 text-white' : 'bg-gray-200 text-encre/60'}`}>
+                {k < page ? '✓' : k + 1}
+              </button>
+            ))}
+          </div>
         </div>
-        {nb > 1 && <p className="text-sm font-semibold text-laiton">QR {page + 1} sur {nb} · {ici.length} article{ici.length > 1 ? 's' : ''}</p>}
+      )}
+      <div className="flex-1 min-h-0 overflow-y-auto px-2 py-3 flex flex-col items-center gap-3 text-center">
         {ici.length ? <QrCanvas texte={ici.join(SEPARATEUR)} /> : <p className="text-sm text-encre/50">Aucun article lisible.</p>}
-        <p className="text-sm text-encre/70">Au total, la caisse doit afficher <b>{codes.length} article{codes.length > 1 ? 's' : ''}</b> pour <b>{eur(montant)}</b>.</p>
-        {/* Contrôle ligne par ligne : si la caisse n'affiche pas exactement ça, ne pas encaisser */}
+        <p className="text-sm text-encre/70">
+          {nb > 1 ? <>Ce QR : <b>{ici.length} article{ici.length > 1 ? 's' : ''}</b>. </> : null}
+          Au total, la caisse doit afficher <b>{codes.length} article{codes.length > 1 ? 's' : ''}</b> pour <b>{eur(montant)}</b>.
+        </p>
+        {/* Contrôle : ce que CE QR doit ajouter en caisse */}
         <ul className="w-full max-w-md text-left text-xs rounded-lg border border-gray-200 divide-y">
-          {panier.lignes.filter(l => !exclus.includes(l)).map(l => {
-            const p = produits.get(l.code)
-            return (
-              <li key={l.code} className="flex justify-between gap-2 px-2 py-1">
-                <span className="truncate"><b>{l.qte} ×</b> {p?.num ? `N° ${p.num} ` : ''}{nomProduit(p)}</span>
-                <span className="shrink-0 text-encre/50">{eur((p?.prix || 0) * l.qte)}</span>
-              </li>
-            )
-          })}
+          {contenu.map(x => (
+            <li key={x.code} className="flex justify-between gap-2 px-2 py-1">
+              <span className="truncate"><b>{x.qte} ×</b> {x.p?.num ? `N° ${x.p.num} ` : ''}{x.p ? nomProduit(x.p) : x.code}</span>
+              <span className="shrink-0 text-encre/50">{eur((x.p?.prix || 0) * x.qte)}</span>
+            </li>
+          ))}
         </ul>
         {exclus.length > 0 && <p className="text-xs text-corail">⚠️ {exclus.length} article(s) avec un code à vérifier ne sont pas dans le QR : à passer à la main.</p>}
         {apres && page === nb - 1 && apres}
-        <p className="text-[10px] text-encre/30">affichage v4 · densité {window.devicePixelRatio}</p>
-        <p className="text-xs text-encre/50">{ASTUCE}. Sur iPhone : désactivez aussi True Tone et Night Shift, et inclinez un peu le téléphone pour éviter les reflets. Si ça ne passe pas, choisissez moins d'articles par QR.</p>
+        <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs">
+          <span className="text-encre/60">Le QR ne bipe pas ? Moins d'articles par QR :</span>
+          {CHOIX_QR.map(c => (
+            <button key={c} onClick={() => { setParQr(c); try { localStorage.setItem(CLE_QR, String(c)) } catch { /* rien */ } }}
+              className={`rounded-full px-2.5 py-1 border ${parQr === c ? 'bg-havane text-white border-havane' : 'border-gray-300'}`}>{c === -1 ? `Auto (${autoN})` : c}</button>
+          ))}
+        </div>
+        <p className="text-xs text-encre/50">{ASTUCE}. Sur iPhone : désactivez aussi True Tone et Night Shift, et inclinez un peu le téléphone pour éviter les reflets.</p>
       </div>
-      <div className="flex gap-3 p-4" style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}>
+      {/* Boutons toujours visibles en bas de l'écran */}
+      <div className="shrink-0 flex gap-3 p-3 border-t bg-white" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         {nb > 1 && <button onClick={() => setPage(Math.max(0, page - 1))} disabled={page === 0} className="flex-1 rounded-xl border border-gray-300 font-semibold py-4 disabled:opacity-30">←</button>}
         {page < nb - 1
-          ? <button onClick={() => setPage(page + 1)} className="flex-[2] rounded-xl bg-havane text-white font-semibold py-4">QR suivant →</button>
-          : <button onClick={fini} disabled={enCours} className="flex-[2] rounded-xl bg-green-700 text-white font-semibold py-4 disabled:opacity-50">Terminé ✓</button>}
+          ? <button onClick={() => setPage(page + 1)} className="flex-[3] rounded-xl bg-havane text-white font-semibold py-4 text-lg">Bipé ✓ · QR suivant →</button>
+          : <button onClick={finir} disabled={enCours} className="flex-[3] rounded-xl bg-green-700 text-white font-semibold py-4 text-lg disabled:opacity-50">Terminé ✓</button>}
       </div>
     </div>
   )
 }
+
+/** Petite empreinte d'un texte (pour retrouver où on en était dans une série de QR). */
+function empreinte(t: string) { let h = 5381; for (let k = 0; k < t.length; k++) h = ((h << 5) + h + t.charCodeAt(k)) | 0; return (h >>> 0).toString(36) }
 
 /* ---------- Historique des ventes ---------- */
 type Vente = {
