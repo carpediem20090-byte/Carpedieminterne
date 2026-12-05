@@ -1,15 +1,17 @@
-// Carpe Diem — Service d'impression : un seul PDF A4 par demande, et l'affiche QR.
-import { PDFDocument, degrees } from 'pdf-lib'
+// Carpe Diem — Service d'impression : un seul PDF (A4 ou A3) par demande, et l'affiche QR.
+import { PDFDocument, degrees, type PDFPage } from 'pdf-lib'
 import { jsPDF } from 'jspdf'
 import QRCode from 'qrcode'
 
 export type Recadrage = { haut: number; bas: number; gauche: number; droite: number } // en %
 
+// gris : la page part en niveaux de gris (l'imprimante n'utilise que le noir).
 export type PagePourPdf =
-  | { type: 'image'; octets: ArrayBuffer; rotation: number; recadrage: Recadrage | null }
-  | { type: 'pdf'; octets: ArrayBuffer; rotation: number; nom: string }
+  | { type: 'image'; octets: ArrayBuffer; rotation: number; recadrage: Recadrage | null; gris: boolean }
+  | { type: 'pdf'; octets: ArrayBuffer; rotation: number; nom: string; gris: boolean }
 
-const A4 = { l: 595.28, h: 841.89 } // points
+export type FormatPapier = 'A4' | 'A3'
+const FORMATS = { A4: { l: 595.28, h: 841.89 }, A3: { l: 841.89, h: 1190.55 } } // points
 const MARGE = 18 // ≈ 6 mm, dans la zone imprimable des imprimantes
 
 export const AUCUN_RECADRAGE: Recadrage = { haut: 0, bas: 0, gauche: 0, droite: 0 }
@@ -41,12 +43,9 @@ export async function retoucherImage(
   ctx.drawImage(bitmap, sx, sy, sw, sh, -sw / 2, -sh / 2, sw, sh)
   bitmap.close?.()
   if (gris) {
-    // « Tout en noir et blanc » : l'image part en niveaux de gris.
+    // Noir et blanc : l'image part en niveaux de gris.
     ctx.setTransform(1, 0, 0, 1, 0, 0)
-    const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
-    const d = img.data
-    for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]
-    ctx.putImageData(img, 0, 0)
+    versGris(ctx, canvas.width, canvas.height)
   }
   const blob: Blob = await new Promise((ok, ko) =>
     canvas.toBlob((b) => (b ? ok(b) : ko(new Error('Retouche impossible'))), 'image/jpeg', 0.88)
@@ -54,40 +53,116 @@ export async function retoucherImage(
   return blob.arrayBuffer()
 }
 
+/** Image en niveaux de gris (canvas). */
+function versGris(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const img = ctx.getImageData(0, 0, w, h)
+  const d = img.data
+  for (let i = 0; i < d.length; i += 4) d[i] = d[i + 1] = d[i + 2] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]
+  ctx.putImageData(img, 0, 0)
+}
+
 /**
- * Assemble les pages (images et PDF) en un seul PDF A4, répété `copies` fois.
- * Renvoie aussi les PDF qui n'ont pas pu être intégrés (protégés, abîmés).
+ * Pages d'un PDF passées en noir et blanc : chaque page est redessinée en image
+ * grise (pdf.js), assez fine pour du texte (≈ 250 ppp en A4, 200 en A3).
  */
-export async function construirePdf(pages: PagePourPdf[], copies: number, gris = false) {
+async function pdfEnImagesGrises(octets: ArrayBuffer, format: FormatPapier): Promise<ArrayBuffer[]> {
+  const pdfjs = await import('pdfjs-dist')
+  const worker = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
+  pdfjs.GlobalWorkerOptions.workerSrc = worker
+  const doc = await pdfjs.getDocument({ data: new Uint8Array(octets.slice(0)) }).promise
+  const coteLong = format === 'A3' ? 3300 : 2900 // pixels sur le grand côté
+  const res: ArrayBuffer[] = []
+  try {
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i)
+      const v0 = page.getViewport({ scale: 1 }) // tient compte de la rotation propre du PDF
+      const viewport = page.getViewport({ scale: coteLong / Math.max(v0.width, v0.height) })
+      const c = document.createElement('canvas')
+      c.width = Math.ceil(viewport.width)
+      c.height = Math.ceil(viewport.height)
+      const ctx = c.getContext('2d', { willReadFrequently: true })!
+      ctx.fillStyle = '#fff'
+      ctx.fillRect(0, 0, c.width, c.height)
+      await page.render({ canvasContext: ctx, viewport }).promise
+      versGris(ctx, c.width, c.height)
+      const blob: Blob = await new Promise((ok, ko) =>
+        c.toBlob((b) => (b ? ok(b) : ko(new Error('Conversion N&B impossible'))), 'image/jpeg', 0.85)
+      )
+      res.push(await blob.arrayBuffer())
+      c.width = c.height = 0
+      page.cleanup()
+    }
+  } finally {
+    await doc.destroy()
+  }
+  return res
+}
+
+/**
+ * Assemble les pages (images et PDF) en un seul PDF au format choisi (A4 ou
+ * A3), répété `copies` fois. Chaque page est agrandie / réduite pour remplir
+ * la feuille (un A4 demandé en A3 est agrandi en A3). Les pages « gris »
+ * partent en noir et blanc. Renvoie aussi les PDF illisibles (protégés, abîmés).
+ */
+export async function construirePdf(pages: PagePourPdf[], copies: number, format: FormatPapier = 'A4') {
   const sortie = await PDFDocument.create()
   const ignores: string[] = []
   const unExemplaire: number[] = [] // index des pages dans « sortie » pour 1 exemplaire
+  const F = FORMATS[format]
+
+  /** Nouvelle feuille, dans le sens du contenu (portrait / paysage). */
+  const feuille = (paysage: boolean): PDFPage => sortie.addPage(paysage ? [F.h, F.l] : [F.l, F.h])
+
+  async function ajouterImage(octets: ArrayBuffer, marge: number) {
+    const image = await sortie.embedJpg(octets)
+    const page = feuille(image.width > image.height)
+    const { width: L, height: H } = page.getSize()
+    const echelle = Math.min((L - 2 * marge) / image.width, (H - 2 * marge) / image.height)
+    const w = image.width * echelle
+    const h = image.height * echelle
+    page.drawImage(image, { x: (L - w) / 2, y: (H - h) / 2, width: w, height: h })
+    unExemplaire.push(sortie.getPageCount() - 1)
+  }
 
   for (const p of pages) {
     if (p.type === 'image') {
-      const octets = await retoucherImage(p.octets, p.rotation, p.recadrage, gris)
-      const image = await sortie.embedJpg(octets)
-      const paysage = image.width > image.height
-      const L = paysage ? A4.h : A4.l
-      const H = paysage ? A4.l : A4.h
-      const page = sortie.addPage([L, H])
-      const echelle = Math.min((L - 2 * MARGE) / image.width, (H - 2 * MARGE) / image.height)
-      const w = image.width * echelle
-      const h = image.height * echelle
-      page.drawImage(image, { x: (L - w) / 2, y: (H - h) / 2, width: w, height: h })
-      unExemplaire.push(sortie.getPageCount() - 1)
-    } else {
-      try {
-        const source = await PDFDocument.load(p.octets, { ignoreEncryption: true })
-        const copiees = await sortie.copyPages(source, source.getPageIndices())
-        for (const c of copiees) {
-          if (p.rotation) c.setRotation(degrees((c.getRotation().angle + p.rotation) % 360))
-          sortie.addPage(c)
-          unExemplaire.push(sortie.getPageCount() - 1)
+      await ajouterImage(await retoucherImage(p.octets, p.rotation, p.recadrage, p.gris), MARGE)
+      continue
+    }
+    try {
+      if (p.gris) {
+        // Noir et blanc : pages redessinées en gris, puis rotation éventuelle.
+        for (const img of await pdfEnImagesGrises(p.octets, format)) {
+          await ajouterImage(await retoucherImage(img, p.rotation, null), 0)
         }
-      } catch {
-        ignores.push(p.nom)
+        continue
       }
+      const source = await PDFDocument.load(p.octets, { ignoreEncryption: true })
+      const sources = source.getPages()
+      const incorporees = await sortie.embedPages(sources)
+      incorporees.forEach((emb, k) => {
+        const r = (((sources[k].getRotation().angle + p.rotation) % 360) + 360) % 360
+        const tourne = r === 90 || r === 270
+        const W = tourne ? emb.height : emb.width // taille une fois tournée
+        const Hc = tourne ? emb.width : emb.height
+        const page = feuille(W > Hc)
+        const { width: L, height: H } = page.getSize()
+        const s = Math.min(L / W, H / Hc) // remplit la feuille (A4 → A3 agrandi)
+        const sw = emb.width * s
+        const sh = emb.height * s
+        const ox = (L - W * s) / 2
+        const oy = (H - Hc * s) / 2
+        // Rotation dans le sens des aiguilles d'une montre (comme /Rotate des PDF).
+        const pos =
+          r === 90 ? { x: ox, y: oy + sw, rotate: degrees(-90) }
+          : r === 180 ? { x: ox + sw, y: oy + sh, rotate: degrees(180) }
+          : r === 270 ? { x: ox + sh, y: oy, rotate: degrees(90) }
+          : { x: ox, y: oy, rotate: degrees(0) }
+        page.drawPage(emb, { ...pos, xScale: s, yScale: s })
+        unExemplaire.push(sortie.getPageCount() - 1)
+      })
+    } catch {
+      ignores.push(p.nom)
     }
   }
 

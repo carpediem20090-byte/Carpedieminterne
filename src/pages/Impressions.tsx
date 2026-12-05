@@ -481,14 +481,20 @@ export function DetailDemande({
         const { data, error } = await supabase.storage.from(BUCKET_IMPRESSIONS).download(f.chemin)
         if (error || !data) throw new Error(`Fichier ${i + 1} introuvable`)
         const octets = await data.arrayBuffer()
+        // Noir et blanc : « Tout en N&B », badge passé à ⚫ à la main, ou image
+        // vue en N&B (facturée N&B → imprimée sans encre couleur).
+        const gris =
+          toutNB ||
+          forcage[i] === false ||
+          (f.type === 'image' && forcage[i] === undefined && !!f.couleurs && !f.couleurs.some(Boolean))
         pages.push(
           f.type === 'pdf'
-            ? { type: 'pdf', octets, rotation: e.rotation, nom: f.nom }
-            : { type: 'image', octets, rotation: e.rotation, recadrage: e.recadrage }
+            ? { type: 'pdf', octets, rotation: e.rotation, nom: f.nom, gris }
+            : { type: 'image', octets, rotation: e.rotation, recadrage: e.recadrage, gris }
         )
       }
       if (!pages.length) throw new Error('Toutes les pages sont retirées.')
-      const r = await construirePdf(pages, copies, toutNB)
+      const r = await construirePdf(pages, copies, format)
       const blob = new Blob([r.octets as Uint8Array<ArrayBuffer>], { type: 'application/pdf' })
       setPdf({ blob, url: URL.createObjectURL(blob), nbPages: r.nbPages, ignores: [...r.ignores, ...nonImprimables] })
     } catch (e) {
@@ -581,6 +587,7 @@ export function DetailDemande({
             basculerCouleur={() => {
               const actuel = forcage[i] ?? (f.couleurs ?? []).some(Boolean)
               setForcage((m) => ({ ...m, [i]: !actuel }))
+              setPdf(null)
             }}
           />
         ))}
@@ -618,7 +625,7 @@ export function DetailDemande({
         </div>
         <div className="flex flex-wrap gap-1.5 text-sm">
           {(['A4', 'A3'] as Format[]).map((f) => (
-            <button key={f} onClick={() => setFormat(f)} className={`rounded-full px-3 py-1 border ${format === f ? 'bg-havane text-white border-havane' : 'border-gray-300'}`}>
+            <button key={f} onClick={() => { setFormat(f); setPdf(null) }} className={`rounded-full px-3 py-1 border ${format === f ? 'bg-havane text-white border-havane' : 'border-gray-300'}`}>
               {f}
             </button>
           ))}
@@ -645,14 +652,13 @@ export function DetailDemande({
         ) : (
           <p className="text-xs text-encre/50">Aucune page à facturer.</p>
         )}
+        {format === 'A3' && (
+          <p className="text-xs text-encre/60">Le PDF est fait en A3 : les pages A4 sont agrandies pour remplir la feuille.</p>
+        )}
         {(rectoVerso || format === 'A3') && (
           <p className="text-xs text-encre/60">
-            Pensez à choisir {[format === 'A3' && '« A3 »', rectoVerso && '« recto-verso »'].filter(Boolean).join(' et ')} dans la
-            fenêtre d'impression.
+            Dans la fenêtre d'impression, vérifiez {[format === 'A3' && 'le papier « A3 »', rectoVerso && '« recto-verso »'].filter(Boolean).join(' et ')}.
           </p>
-        )}
-        {toutNB && fichiers.some((f) => f.type === 'pdf') && (
-          <p className="text-xs text-encre/60">Pour les PDF, choisissez aussi « Noir et blanc » dans la fenêtre d'impression.</p>
         )}
         <button
           onClick={() => setCaisse(true)}
