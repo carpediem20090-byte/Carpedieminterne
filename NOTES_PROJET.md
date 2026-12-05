@@ -2,7 +2,7 @@
 
 > Fiche à lire en premier dans toute nouvelle conversation avec Claude.
 > Elle est mise à jour à chaque séance de travail.
-> Dernière mise à jour : 30 novembre 2026.
+> Dernière mise à jour : 5 décembre 2026.
 
 ## Où sont les choses
 
@@ -199,3 +199,11 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
 - Colonne `ventes_cave.client_numero` (migration 0040). Elle est remplie à l'enregistrement d'un panier lié à un client (`ClientPanier.numero`).
 - Les 16 ventes passées liées à un client ont été complétées depuis `shop_visits`. Les 230 autres n'avaient pas de client.
 - Dans l'Historique, une pastille « n° 1009 » s'affiche devant le nom du client.
+
+## 05/12/2026 — Garage (branche `garage`)
+- Page `/garage` (menu Plus → 🏠 Garage). Code : `src/pages/Garage.tsx`, codes-barres écran/PDF : `src/lib/codebarres.ts` (EAN-13, sinon Code 128 jeu B/C — vérifié au décodage zxing pour codes courts « 3138 », « /J22513 », « . », 14 et 18 chiffres).
+- Migration 0041 (appliquée en base) : `catalogue_caisse` (copie de l'export Bimedia « ListeDesProduits » : code, désignation, famille, groupe, fournisseur, PV TTC, PA HT, stock caisse ; lecture équipe, écriture patrons) et `stock_garage` (code, carton, quantité, qui/quand ; unique code+carton ; toute l'équipe).
+- 3 onglets : **Ranger** (n° de carton facultatif + scan, chaque scan +1, quantité réglable dans le scanner) · **Contenu** (recherche « où est… », par famille, par carton) · **Inventaire** (par famille : défilé des codes-barres pour la douchette avec la quantité au garage, cases « déjà passé » gardées sur le téléphone ; PDF à imprimer).
+- Bouton patron « Importer la liste produits de la caisse » (CSV `;` UTF-8 ou Excel, upsert par code, ne touche pas au garage). Liste du 5 déc. : 6 241 produits (sans presse ni cigarettes — les cigarettes ne sortent pas dans cet export). **À importer par le patron depuis l'appli** (l'environnement de Claude n'atteint pas Supabase en direct).
+- Scanner : nouvelle option `garage` (textes « pièces », « Retiré du garage »). `useLargeurEcran` et `tailleCase` exportés depuis PanierCave.
+- Constat sur l'export : colonne « Localisation » de Bimedia vide partout ; PA HT à 0 pour 3 836 produits (gênant pour une valo au prix d'achat).

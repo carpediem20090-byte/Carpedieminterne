@@ -19,6 +19,7 @@ export const OUTILS: Outil[] = [
   { to: '/commandes', label: 'Commandes fournisseurs', court: 'Commandes', icon: '🚚' },
   { to: '/fournisseurs', label: 'Fournisseurs', court: 'Fournisseurs', icon: '🏭' },
   { to: '/factures', label: 'Factures', court: 'Factures', icon: '🧾', patron: true },
+  { to: '/garage', label: 'Garage (stock rangé, inventaire)', court: 'Garage', icon: '🏠', description: 'Scanner ce qu’on range, le retrouver, le passer en caisse' },
   { to: '/stock', label: 'Stock & rangement', court: 'Stock', icon: '🗂️' },
   { to: '/contacts', label: 'Carnet téléphonique', court: 'Contacts', icon: '📞' },
   { to: '/demandes', label: 'Demandes clients', court: 'Demandes', icon: '💬' },

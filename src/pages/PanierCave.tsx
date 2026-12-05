@@ -381,11 +381,12 @@ export function ChampQte({ valeur, onChange, grand }: { valeur: number; onChange
 type Detecteur = { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string; format?: string }[]> }
 // Tous les types de codes-barres courants : les anciennes étiquettes du magasin ne sont pas forcément en EAN.
 const FORMATS_NATIFS = ['ean_13', 'upc_a', 'ean_8', 'upc_e', 'code_128', 'code_39', 'code_93', 'itf', 'codabar']
-export function Scanner({ fermer, onCode, message, courant, onQte, resume, chercher, etiquettes }: {
+export function Scanner({ fermer, onCode, message, courant, onQte, resume, chercher, etiquettes, garage }: {
   fermer: () => void; onCode: (c: string, format?: string) => boolean; message: { texte: string; ok: boolean } | null
   courant: { produit?: Produit; qte: number } | null; onQte: (q: number) => void; resume: { articles: number; total: number }
   chercher?: (texte: string) => Produit[]
   etiquettes?: boolean // mode « étiquettes à imprimer » : quantité = nombre d'étiquettes, pas de total en €
+  garage?: boolean // mode « rangement au garage » : quantité rangée, pas de total en €
 }) {
   // saisie à la main quand le code-barres ne passe pas (n° ou nom), sans quitter le scanner
   const [saisie, setSaisie] = useState('')
@@ -489,12 +490,12 @@ export function Scanner({ fermer, onCode, message, courant, onQte, resume, cherc
                   className={`flex-1 rounded-lg py-2 text-sm font-semibold border ${courant.qte === n ? 'bg-havane text-white border-havane' : 'border-gray-300'}`}>{n}</button>
               ))}
             </div>
-            {courant.qte === 0 && <p className="text-xs text-corail text-center">{etiquettes ? 'Retiré des étiquettes' : 'Retiré du panier'}</p>}
+            {courant.qte === 0 && <p className="text-xs text-corail text-center">{garage ? 'Retiré du garage' : etiquettes ? 'Retiré des étiquettes' : 'Retiré du panier'}</p>}
           </div>
         ) : (
           <p className="text-white/70 text-xs text-center">Tenez le téléphone à 10–15 cm, code-barres à plat dans le cadre.</p>
         )}
-        {courant && <p className="text-white/60 text-xs text-center">{etiquettes ? 'Nombre d’étiquettes, puis scannez l’article suivant.' : 'Réglez la quantité, puis scannez le cigare suivant.'}</p>}
+        {courant && <p className="text-white/60 text-xs text-center">{garage ? 'Quantité rangée, puis scannez le produit suivant.' : etiquettes ? 'Nombre d’étiquettes, puis scannez l’article suivant.' : 'Réglez la quantité, puis scannez le cigare suivant.'}</p>}
         {chercher && (
           <div className="space-y-1.5">
             {trouves.length > 0 && (
@@ -513,7 +514,7 @@ export function Scanner({ fermer, onCode, message, courant, onQte, resume, cherc
           </div>
         )}
         <button onClick={fermer} className="w-full rounded-xl bg-white text-havane font-semibold py-3.5">
-          Terminé{resume.articles ? (etiquettes ? ` · ${resume.articles} étiquette${resume.articles > 1 ? 's' : ''}` : ` · ${resume.articles} article${resume.articles > 1 ? 's' : ''} · ${eur(resume.total)}`) : ''}
+          Terminé{resume.articles ? (garage ? ` · ${resume.articles} pièce${resume.articles > 1 ? 's' : ''} ici` : etiquettes ? ` · ${resume.articles} étiquette${resume.articles > 1 ? 's' : ''}` : ` · ${resume.articles} article${resume.articles > 1 ? 's' : ''} · ${eur(resume.total)}`) : ''}
         </button>
       </div>
     </div>
@@ -523,7 +524,7 @@ export function Scanner({ fermer, onCode, message, courant, onQte, resume, cherc
 /* ---------- Affichage pour la douchette ----------
    Dessin sur canvas au pixel près : chaque barre (ou case du QR) fait un nombre entier de pixels de l'écran,
    sans flou ni barres d'épaisseurs inégales — c'est ce qui rend la lecture à l'écran fiable. */
-function useLargeurEcran() {
+export function useLargeurEcran() {
   const [w, setW] = useState(() => window.innerWidth)
   useEffect(() => { const f = () => setW(window.innerWidth); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
   return Math.min(w - 16, 640)
@@ -532,7 +533,7 @@ function useLargeurEcran() {
 /* Taille d'une case en pixels réels. Sur iPhone (densité d'écran entière : 2 ou 3), on prend un multiple
    de cette densité : l'image tombe alors sur un nombre entier de points CSS et Safari ne la redimensionne pas
    (sinon il la lisse et les bords des cases deviennent flous, ce qui gêne la douchette). */
-function tailleCase(max: number, dpr: number, mini: number) {
+export function tailleCase(max: number, dpr: number, mini: number) {
   const pas = Number.isInteger(dpr) && dpr > 1 ? dpr : 1
   return Math.max(mini * pas, Math.floor(max / pas) * pas)
 }
