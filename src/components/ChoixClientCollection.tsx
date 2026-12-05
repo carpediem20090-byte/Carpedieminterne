@@ -36,7 +36,7 @@ export default function ChoixClientCollection({ fermer, choisir }: { fermer: () 
     setScan(false); setCharge(true)
     try {
       const [c] = await chercherClients(code)
-      if (c && c.member_code === code) choisir({ code, nom: nomClient(c) })
+      if (c && c.member_code === code) choisir({ code, nom: nomClient(c), numero: c.numero ?? null })
       else setErreur('Carte client inconnue.')
     } catch (e) {
       setErreur(e instanceof Error ? e.message : String(e))
@@ -44,8 +44,8 @@ export default function ChoixClientCollection({ fermer, choisir }: { fermer: () 
   }
 
   if (scan) return <ScanQr fermer={() => setScan(false)} lu={qrLu} />
-  if (creation) return <NouveauClient fermer={() => setCreation(false)} cree={c => choisir({ code: c.member_code, nom: c.nom })}
-    existant={c => choisir({ code: c.member_code, nom: nomClient(c) })} />
+  if (creation) return <NouveauClient fermer={() => setCreation(false)} cree={c => choisir({ code: c.member_code, nom: c.nom, numero: c.numero })}
+    existant={c => choisir({ code: c.member_code, nom: nomClient(c), numero: c.numero ?? null })} />
 
   return (
     <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center" onClick={fermer}>
@@ -74,7 +74,7 @@ export default function ChoixClientCollection({ fermer, choisir }: { fermer: () 
         )}
         <div className="divide-y">
           {res.map(c => (
-            <button key={c.member_code} onClick={() => choisir({ code: c.member_code, nom: nomClient(c) })}
+            <button key={c.member_code} onClick={() => choisir({ code: c.member_code, nom: nomClient(c), numero: c.numero ?? null })}
               className="w-full text-left py-2.5 flex items-center justify-between gap-3">
               <span className="min-w-0">
                 <span className="block text-sm font-medium truncate">{c.numero ? <span className="text-havane font-bold">{c.numero} · </span> : null}{nomClient(c)}</span>

@@ -194,3 +194,8 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
 - Impressions : demandes + fichiers effacés 48 h après arrivée (outlook-releve v8 toutes les 20 s, migration 0038 ; aussi à l’ouverture de l’onglet). Journal impressions_mails gardé 7 j.
 - **Bug corrigé 3 déc.** : la relève lisait les 50 mails les plus ANCIENS de la fenêtre → au-delà de 50 mails dans la boîte (atteint le 1er déc. 18 h), plus rien de nouveau. Maintenant les 100 plus récents par dossier (outlook-releve v9). 32 mails en retard récupérés.
 - **Impressions N&B et A3 (5 déc.)** : `construirePdf(pages, copies, format)`. Chaque page a `gris` : « Tout en N&B », badge passé à ⚫ à la main, ou image vue N&B → page réellement en niveaux de gris (images : canvas ; PDF : pages redessinées par pdf.js ≈ 250 ppp A4 / 200 ppp A3 puis gris). Format A3 : le PDF est fait en A3, chaque page (image ou PDF A4) agrandie pour remplir la feuille (`embedPages` + `drawPage`, rotations gérées). Testé navigateur (tailles, aucun pixel couleur en N&B, rotation 90°).
+
+## 05/12/2026 — N° client dans l'historique des ventes cave
+- Colonne `ventes_cave.client_numero` (migration 0040). Elle est remplie à l'enregistrement d'un panier lié à un client (`ClientPanier.numero`).
+- Les 16 ventes passées liées à un client ont été complétées depuis `shop_visits`. Les 230 autres n'avaient pas de client.
+- Dans l'Historique, une pastille « n° 1009 » s'affiche devant le nom du client.

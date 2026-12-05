@@ -186,7 +186,7 @@ export default function PanierCave() {
   async function enregistrer(mode: 'codes' | 'qr'): Promise<Fin> {
     const lignes = actif.lignes.map(l => { const p = produits.get(l.code); return { code: codeCaisse(produits, l.code), num: p?.num ?? null, nom: nomProduit(p), prix: p?.prix || 0, qte: l.qte } })
     const { data: vente, error } = await supabase.from('ventes_cave').insert({
-      vendu_par: profile?.id, client: actif.client?.nom ?? actif.nom, lignes, nb_articles: nbArticles, total: Math.round(total * 100) / 100, mode,
+      vendu_par: profile?.id, client: actif.client?.nom ?? actif.nom, client_numero: actif.client?.numero ?? null, lignes, nb_articles: nbArticles, total: Math.round(total * 100) / 100, mode,
     }).select('id').single()
     let collection: string | null = null
     if (actif.client) {
@@ -777,7 +777,7 @@ function empreinte(t: string) { let h = 5381; for (let k = 0; k < t.length; k++)
 
 /* ---------- Historique des ventes ---------- */
 type Vente = {
-  id: string; vendu_par: string | null; vendu_le: string; client: string | null; nb_articles: number; total: number; mode: string
+  id: string; vendu_par: string | null; vendu_le: string; client: string | null; client_numero?: number | null; nb_articles: number; total: number; mode: string
   lignes: { code: string; num: string | null; nom: string; prix: number; qte: number }[]
   profiles?: { full_name: string } | null
 }
@@ -864,7 +864,7 @@ function Historique() {
               <div key={v.id} className="bg-white rounded-xl shadow-sm">
                 <button onClick={() => setOuverte(ouverte === v.id ? null : v.id)} className="w-full text-left p-3 flex justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-sm font-medium truncate">{v.client || 'Client'} <span className="text-encre/50 font-normal">· {nomVendeur(v)}</span></div>
+                    <div className="text-sm font-medium truncate">{v.client_numero != null && <span className="inline-block mr-1.5 px-1.5 rounded bg-havane text-white font-bold tabular-nums">n° {v.client_numero}</span>}{v.client || 'Client'} <span className="text-encre/50 font-normal">· {nomVendeur(v)}</span></div>
                     <div className="text-xs text-encre/50">{fmtDate(v.vendu_le)} · {v.nb_articles} article{v.nb_articles > 1 ? 's' : ''}{v.mode === 'qr' ? ' · QR' : ''}</div>
                   </div>
                   <span className="font-semibold text-havane shrink-0">{eur(Number(v.total))}</span>

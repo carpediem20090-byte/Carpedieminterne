@@ -17,7 +17,7 @@ export type ClientCollection = {
 }
 
 /** Ce qu'on garde dans le panier (sur le téléphone) pour savoir à qui il est. */
-export type ClientPanier = { code: string; nom: string }
+export type ClientPanier = { code: string; nom: string; numero?: number | null }
 
 /** Préfixe du QR de la carte client affiché dans l'appli cigares. */
 export const PREFIXE_QR_CLIENT = 'CDCLIENT:'

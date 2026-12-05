@@ -173,7 +173,7 @@ function Fiche({ code, retour }: { code: string; retour: () => void }) {
           </div>
         </div>
         <div className={`mt-3 grid gap-2 ${CARTE_PAPIER ? 'grid-cols-2' : 'grid-cols-1'}`}>
-          <button onClick={() => navigate('/panier', { state: { client: { code: f.member_code, nom } } })}
+          <button onClick={() => navigate('/panier', { state: { client: { code: f.member_code, nom, numero: f.numero } } })}
             className="rounded-xl bg-havane text-white font-semibold py-3">🛒 Faire son panier</button>
           {CARTE_PAPIER && <button onClick={() => imprimerCarte({ nom, numero: f.numero, member_code: f.member_code })}
             className="rounded-xl bg-laiton text-white font-semibold py-3">🪪 Sa carte</button>}
