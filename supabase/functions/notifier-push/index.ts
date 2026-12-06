@@ -69,6 +69,12 @@ Deno.serve(async (req) => {
       titre = '🖨️ Impression à faire'
       corps = `${String(record.nom ?? 'Un client').slice(0, 60)} · ${nb} document${nb > 1 ? 's' : ''}`
       url = '/impressions'
+    } else if (table === 'messages_clients') {
+      // message d'un client depuis l'appli cigares (page « Écrire à l'équipe »)
+      const num = record.numero ? ` (n° ${record.numero})` : ''
+      titre = `💬 ${String(record.client_nom ?? 'Un client').slice(0, 60)}${num}`
+      corps = String(record.apercu ?? '').slice(0, 120)
+      url = '/messages'
     } else {
       return new Response('table ignorée', { status: 200 })
     }

@@ -31,7 +31,7 @@ export function codeDepuisQr(texte: string): string | null {
 
 export const nomClient = (c: ClientCollection) => c.nom || c.pseudo || c.email || c.member_code
 
-async function relais<T>(corps: object): Promise<T> {
+export async function relais<T>(corps: object): Promise<T> {
   const { data } = await supabase.auth.getSession()
   const jeton = data.session?.access_token
   if (!jeton) throw new Error('Session expirée : reconnectez-vous.')

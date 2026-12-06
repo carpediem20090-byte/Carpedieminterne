@@ -6,6 +6,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { ACCUEIL, outil } from '../lib/menu'
 import { useImpressionsEnAttente } from '../lib/impressions/compteur'
+import { useMessagesNonLus } from '../lib/messagesClients'
 
 function resumePanier(): string {
   try {
@@ -20,9 +21,11 @@ function resumePanier(): string {
 export default function Dashboard() {
   const { profile } = useAuth()
   const aImprimer = useImpressionsEnAttente()
+  const nonLus = useMessagesNonLus()
 
   const sousTitre = (to: string) => {
     if (to === '/panier') return resumePanier()
+    if (to === '/messages') return nonLus ? `${nonLus} message${nonLus > 1 ? 's' : ''} non lu${nonLus > 1 ? 's' : ''}` : 'Aucun nouveau message'
     if (to === '/impressions')
       return aImprimer ? `${aImprimer} demande${aImprimer > 1 ? 's' : ''} à imprimer` : 'Rien à imprimer pour le moment'
     return outil(to).description ?? ''
@@ -43,7 +46,7 @@ export default function Dashboard() {
 
       {ACCUEIL.map((to, i) => {
         const o = outil(to)
-        const alerte = to === '/impressions' && aImprimer > 0
+        const alerte = (to === '/impressions' && aImprimer > 0) || (to === '/messages' && nonLus > 0)
         return (
           <Link
             key={to}

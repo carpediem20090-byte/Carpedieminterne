@@ -2,6 +2,7 @@ import { NavLink, Outlet } from 'react-router-dom'
 import { useAuth } from '../contexts/AuthContext'
 import { BARRE, outil } from '../lib/menu'
 import { useImpressionsEnAttente } from '../lib/impressions/compteur'
+import { useMessagesNonLus } from '../lib/messagesClients'
 
 const tabs = [
   { to: '/', label: 'Accueil', icon: '🏠', end: true },
@@ -12,6 +13,7 @@ const tabs = [
 export default function Layout() {
   const { profile, signOut } = useAuth()
   const aImprimer = useImpressionsEnAttente()
+  const nonLus = useMessagesNonLus()
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -49,6 +51,11 @@ export default function Layout() {
           >
             <span className="relative text-lg leading-none">
               {tab.icon}
+              {tab.to === '/' && nonLus > 0 && (
+                <span className="absolute -top-1.5 -right-3 min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-corail text-white text-[10px] leading-[1.1rem] text-center font-semibold">
+                  ✉️
+                </span>
+              )}
               {tab.to === '/impressions' && aImprimer > 0 && (
                 <span className="absolute -top-1.5 -right-3 min-w-[1.1rem] h-[1.1rem] px-1 rounded-full bg-corail text-white text-[10px] leading-[1.1rem] text-center font-semibold">
                   {aImprimer > 99 ? '99+' : aImprimer}

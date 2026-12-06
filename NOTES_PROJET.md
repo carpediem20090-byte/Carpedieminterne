@@ -215,3 +215,15 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
 - Alertes : écart rond ≥ 5 (livraison pas saisie ?), produit à 0 en théorie trouvé en rayon, perte ou surplus ≥ 50 €, inversion (un + et un − au même prix avec ≥ 2 mots en commun hors marque, ex. Kit 2400 Myrtille Framboyante 1.7 −4 / 2400P Myrtille Framboyante 0.9 +1). « Pas comptés » = en stock dans la valo mais absents du listing (oubli / changé de famille / normal).
 - Références à zéro : « à supprimer » si absentes de la liste produits caisse (vieilles réf.), « à trier » si encore dans la liste (peut-être en rupture).
 - PDF non lus par l'appli (les exports PUFF étaient des photos) : CSV/Excel uniquement. L'inventaire PUFF n° 98 a été chargé à la main par Claude depuis les PDF.
+
+## 06/12/2026 — Messages des clients (appli cigares → appli interne)
+- Côté client : « Nous écrire » remis dans le menu de l'appli cigares (mode simple : Ma collection · Ma carte · Nous écrire · Profil). La conversation reste dans l'appli cigares (tables `conversations` / `messages`).
+- Chaque message d'un client déclenche, dans l'appli cigares, le trigger `messages_vers_interne` (pg_net). Il appelle `recevoir_message_client()` ici avec une clé partagée, stockée dans le coffre Supabase des deux côtés : `messages_clients_cle` ici, `messages_interne_cle` côté cigares, même valeur, jamais dans le code.
+- Ici, la table `messages_clients` (migration 0041) garde une ligne par message reçu : nom, n° client, aperçu, `lu_le`. Le trigger `notifier_push_messages_clients` appelle `smart-worker` v6, qui envoie la notification « 💬 Nom (n° 1009) » + l'aperçu ; elle ouvre `/messages`.
+- Page `/messages` (`src/pages/Messages.tsx`, tuile sur l'accueil + ✉️ sur l'onglet Accueil si non lu) :
+  - liste des conversations par le relais `collection-relais` v4 (actions `messages`, `fil`, `repondre`) ;
+  - ouvrir une conversation la marque lue pour toute l'équipe ;
+  - la réponse part du compte du tabac (carpediem20090@gmail.com), signée du prénom de l'équipier (colonne `messages.auteur`, affichée au client « Pascal · Carpe Diem ») ;
+  - lien « Sa fiche » vers /clients.
+- Testé le 6 déc. : message → ligne reçue ici → push envoyé (smart-worker « ok »). Message de test supprimé des deux côtés.
+- Pas encore de notification au client quand l'équipe répond : il voit la réponse en ouvrant « Nous écrire ».

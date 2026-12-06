@@ -25,6 +25,7 @@ import Plus from './pages/Plus'
 import Etiquettes from './pages/Etiquettes'
 import PanierCave from './pages/PanierCave'
 import Clients from './pages/Clients'
+import Messages from './pages/Messages'
 import MarchePage from './pages/Marche'
 import Impressions from './pages/Impressions'
 
@@ -85,6 +86,7 @@ export default function PrivateArea() {
         <Route path="/etiquettes" element={<Etiquettes />} />
         <Route path="/panier" element={<PanierCave />} />
         <Route path="/clients" element={<Clients />} />
+        <Route path="/messages" element={<Messages />} />
         <Route path="/marche" element={<MarchePage />} />
         <Route path="/impressions" element={<Impressions />} />
         <Route path="/plus" element={<Plus />} />
