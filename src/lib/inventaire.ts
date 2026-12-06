@@ -85,7 +85,19 @@ export function lireListing(tab: string[][]) {
 /* ---------- Fusion ---------- */
 export type InfoCatalogue = (code: string) => { designation?: string; pv_ttc?: number | null; pa_ht?: number | null } | undefined
 
-export function fusionner(valo: ReturnType<typeof lireValo>['lignes'] | null, listing: ReturnType<typeof lireListing>, cat: InfoCatalogue): LigneInv[] {
+export function fusionner(valo: ReturnType<typeof lireValo>['lignes'] | null, listingBrut: ReturnType<typeof lireListing>, cat: InfoCatalogue): LigneInv[] {
+  // Le listing d'inventaire affiche parfois un code interne Bimedia (« _N4a65c… ») là où la valo
+  // affiche le code-barres : on rattache alors la ligne par son nom (s'il est unique dans la valo).
+  const listing = new Map(listingBrut)
+  if (valo) {
+    const parNom = new Map<string, string | null>()
+    for (const v of valo.values()) { const k = sa(v.designation); parNom.set(k, parNom.has(k) ? null : v.code) }
+    for (const [code, l] of listingBrut) {
+      if (valo.has(code)) continue
+      const cible = parNom.get(sa(l.designation))
+      if (cible && !listing.has(cible)) { listing.delete(code); listing.set(cible, { ...l, code: cible }) }
+    }
+  }
   const codes = new Set<string>([...(valo?.keys() ?? []), ...listing.keys()])
   const out: LigneInv[] = []
   for (const code of codes) {
