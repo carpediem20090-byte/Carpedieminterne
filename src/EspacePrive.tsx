@@ -12,6 +12,7 @@ import Commandes from './pages/Commandes'
 import Factures from './pages/Factures'
 import Stock from './pages/Stock'
 import Garage from './pages/Garage'
+import Inventaire from './pages/Inventaire'
 import Contacts from './pages/Contacts'
 import DemandesClients from './pages/DemandesClients'
 import AvoirsEchanges from './pages/AvoirsEchanges'
@@ -65,6 +66,7 @@ export default function PrivateArea() {
         />
         <Route path="/stock" element={<Stock />} />
         <Route path="/garage" element={<Garage />} />
+        <Route path="/inventaire" element={<Inventaire />} />
         <Route path="/contacts" element={<Contacts />} />
         <Route path="/demandes" element={<DemandesClients />} />
         <Route path="/avoirs" element={<AvoirsEchanges />} />

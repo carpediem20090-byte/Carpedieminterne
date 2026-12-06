@@ -6,6 +6,7 @@ import {
   useEcranAllume, useLargeurEcran, tailleCase, type Produit,
 } from './PanierCave'
 import { bitsCode, codeAffiche } from '../lib/codebarres'
+import { lireCsv } from '../lib/tableur'
 
 // Garage : on scanne les produits qu'on range au garage (avec un n° de carton si on veut).
 // Le jour de l'inventaire d'une famille dans la caisse Bimedia, l'appli affiche les codes-barres
@@ -438,23 +439,6 @@ async function pdfFamille(famille: string, articles: Article[]) {
 }
 
 /* ---------- Import de la liste produits Bimedia (patrons) ---------- */
-function lireCsv(texte: string): string[][] {
-  const lignes: string[][] = []
-  for (const brute of texte.replace(/^﻿/, '').split(/\r?\n/)) {
-    if (!brute.trim()) continue
-    const champs: string[] = []; let cur = '', guill = false
-    for (let i = 0; i < brute.length; i++) {
-      const ch = brute[i]
-      if (guill) { if (ch === '"') { if (brute[i + 1] === '"') { cur += '"'; i++ } else guill = false } else cur += ch }
-      else if (ch === '"') guill = true
-      else if (ch === ';') { champs.push(cur); cur = '' }
-      else cur += ch
-    }
-    champs.push(cur); lignes.push(champs)
-  }
-  return lignes
-}
-
 function Import({ fermer, fini }: { fermer: () => void; fini: () => void }) {
   const [etat, setEtat] = useState<string | null>(null)
   const [enCours, setEnCours] = useState(false)
