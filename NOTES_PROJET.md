@@ -227,3 +227,29 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
   - lien « Sa fiche » vers /clients.
 - Testé le 6 déc. : message → ligne reçue ici → push envoyé (smart-worker « ok »). Message de test supprimé des deux côtés.
 - Pas encore de notification au client quand l'équipe répond : il voit la réponse en ouvrant « Nous écrire ».
+
+## 06/12/2026 — Fil d'actus clients (« petit réseau social ») + assistant
+- Demande du patron : remplacer le groupe WhatsApp des nouveautés. Seule l'équipe publie ; les clients réagissent (👍 ❤️ 🔥 😋, une réaction par publication) et commentent (visible tout de suite, l'équipe peut supprimer). Photos des clients : plus tard.
+- **Appli cigares** :
+  - onglet **Actus** (`/actus`, 1er onglet du menu simple : Actus · Collection · Ma carte · Écrire · Profil) ;
+  - bandeau « 🔔 Être prévenu ? » (iPhone : seulement si l'appli est installée → lien /installer) ;
+  - commentaires signés « Prénom N. ».
+  - Tables `actus_posts`, `actus_reactions`, `actus_commentaires`, `push_abonnements`, `messages_brouillons`, bucket public `actus`, RPC `actus_fil` / `actus_abonner`.
+  - Notifications web push : clé VAPID publique dans le code, clé privée dans le coffre (`vapid_cle_privee`) ; `public/sw.js` gère push et clic.
+- **Relais `collection-relais` v5** :
+  - actions `actus_liste`, `actus_post`, `actus_enregistrer` (publier = notification à tous les clients abonnés), `actus_supprimer`, `actus_photo` (dépôt direct, photo réduite à 1600 px), `actus_commenter` (réponse « Prénom · Carpe Diem »), `actus_supprimer_commentaire` ;
+  - `messages` renvoie aussi la réponse préparée (`brouillon`) ;
+  - `repondre` efface le brouillon et **notifie le client** (« 💬 Pascal · Carpe Diem vous a répondu »).
+- **Appli interne** : page `/actus-clients` (`src/pages/ActusClients.tsx`, tuile sur l'accueil ; `/actus` existait déjà pour les actus de l'équipe) :
+  - écrire titre, texte et jusqu'à 6 photos ;
+  - « Garder en brouillon » / « 📣 Publier » ;
+  - section « À relire avant de publier » (✨ brouillons de l'assistant) ;
+  - détail avec réactions, commentaires, réponse et suppression ;
+  - rappel quand rien n'a été publié depuis 7 jours ou plus.
+- **Commentaire client** → trigger côté cigares → `recevoir_commentaire_actu` ici (migration 0042, table `actus_commentaires_recus`) → push « 🗨️ Prénom N. a commenté » (smart-worker v8, ouvre /actus-clients).
+- **Messages** : carte « ✨ Réponse proposée par l'assistant », avec le bouton « Reprendre ce texte » (modifiable avant « Envoyer »).
+- **Assistant = 2 tâches planifiées Claude** (compte de Pascal ; elles écrivent seulement des brouillons, jamais visibles des clients ni envoyés) :
+  1. « Carpe Diem – brouillon de publication hebdo » : le mardi à 10 h 17. Il rédige un brouillon si rien n'a été publié depuis 6 jours et si aucun brouillon de l'assistant n'attend. Il n'utilise que les articles et prix de `etiquettes_articles`, et prévient Pascal sur son téléphone.
+  2. « Carpe Diem – réponses proposées aux messages clients » : à 10 h 43, 14 h 43 et 18 h 43. Il écrit dans `messages_brouillons` pour chaque message client sans réponse.
+- 1er brouillon écrit le 6 déc. : « Du nouveau dans la cave 🎄 » (n° 495, 497, 500, 504, 505).
+- Testé en base, avec une transaction annulée : publication, réaction, commentaire, nom affiché, fil client. Pas encore testé sur un vrai téléphone : notification client, dépôt de photo.
