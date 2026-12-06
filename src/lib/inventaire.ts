@@ -126,9 +126,12 @@ export function analyser(lignes: LigneInv[], suivi: Suivi, avant: Totaux) {
   const signif = (s: string) => new Set(mots(s).filter(m => !communs.has(m)))
 
   for (const e of ecarts) {
-    if ((e.theorique ?? 0) <= 0 && e.ecart > 0) e.alertes.push({ type: 'hors_theorie', texte: 'Rien en stock en théorie : réception pas saisie, ou inversion à la vente ?' })
+    if ((e.theorique ?? 0) < 0 && e.ecart > 0) e.alertes.push({ type: 'hors_theorie', texte: `Stock négatif en théorie (${e.theorique}) : vendu sans être entré en stock, une livraison pas saisie ?` })
+    else if ((e.theorique ?? 0) === 0 && e.ecart > 0) e.alertes.push({ type: 'hors_theorie', texte: 'Rien en stock en théorie : réception pas saisie, ou inversion à la vente ?' })
     else if (e.ecart >= 5 && e.ecart % 5 === 0) e.alertes.push({ type: 'reception', texte: `Écart rond (+${e.ecart}) : une livraison pas saisie ?` })
     if (e.valeur !== null && e.valeur <= -50) e.alertes.push({ type: 'perte', texte: 'Grosse perte en valeur' })
+    else if (e.ecart <= -5) e.alertes.push({ type: 'perte', texte: `Gros manquant (${e.ecart}) : un carton rangé ailleurs (garage, réserve) pas compté ?` })
+    if ((e.reel ?? 0) === 0 && (e.theorique ?? 0) >= 2) e.alertes.push({ type: 'perte', texte: 'Compté à 0 alors qu’il y en avait : oubli de scan ?' })
     if (e.valeur !== null && e.valeur >= 50 && !e.alertes.some(a => a.type === 'reception')) e.alertes.push({ type: 'gain', texte: 'Gros surplus en valeur' })
   }
   // inversions : un + et un − au même prix, avec au moins 2 mots en commun (hors marque)
@@ -161,8 +164,9 @@ export function analyser(lignes: LigneInv[], suivi: Suivi, avant: Totaux) {
   const valoriser = (stock: (l: LigneInv) => number): Totaux => {
     let articles = 0, refs = 0, pv = 0, pa = 0
     for (const l of lignes) {
+      // Bimedia additionne aussi les stocks négatifs (ex. −6 vendus sans stock) : on fait pareil
       const q = stock(l); refs++
-      if (q <= 0) continue
+      if (!q) continue
       articles += q
       if (l.pa_ht != null) pa += q * l.pa_ht; else pv += q * (l.prix_v ?? 0)
     }
@@ -179,6 +183,6 @@ export function analyser(lignes: LigneInv[], suivi: Suivi, avant: Totaux) {
     pa: r2(sorties.reduce((s, l) => s + (l.pa_ht != null ? Math.max(0, l.stock_valo ?? 0) * l.pa_ht : 0), 0)),
   }
   // valeur totale « tout au prix de vente » (utile pour la comptable avec les coefs)
-  const pvTotalApres = r2(lignes.reduce((s, l) => s + (suivi[l.code]?.etat === 'famille' ? 0 : Math.max(0, l.compte ? (l.reel ?? 0) : (l.stock_valo ?? 0))) * (l.prix_v ?? 0), 0))
+  const pvTotalApres = r2(lignes.reduce((s, l) => s + (suivi[l.code]?.etat === 'famille' ? 0 : (l.compte ? (l.reel ?? 0) : (l.stock_valo ?? 0))) * (l.prix_v ?? 0), 0))
   return { ecarts, pasComptes, mortes, totaux, sorties, sortie, avantLu: avant, avant: avantCalc, attendu: apresCalc, pvTotalApres }
 }
