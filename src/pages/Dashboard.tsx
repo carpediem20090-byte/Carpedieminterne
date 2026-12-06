@@ -7,6 +7,7 @@ import { useAuth } from '../contexts/AuthContext'
 import { ACCUEIL, outil } from '../lib/menu'
 import { useImpressionsEnAttente } from '../lib/impressions/compteur'
 import { useMessagesNonLus } from '../lib/messagesClients'
+import { useCommentairesNonLus } from '../lib/actusClients'
 
 function resumePanier(): string {
   try {
@@ -22,10 +23,12 @@ export default function Dashboard() {
   const { profile } = useAuth()
   const aImprimer = useImpressionsEnAttente()
   const nonLus = useMessagesNonLus()
+  const commentaires = useCommentairesNonLus()
 
   const sousTitre = (to: string) => {
     if (to === '/panier') return resumePanier()
     if (to === '/messages') return nonLus ? `${nonLus} message${nonLus > 1 ? 's' : ''} non lu${nonLus > 1 ? 's' : ''}` : 'Aucun nouveau message'
+    if (to === '/actus-clients') return commentaires ? `${commentaires} nouveau${commentaires > 1 ? 'x' : ''} commentaire${commentaires > 1 ? 's' : ''}` : outil(to).description!
     if (to === '/impressions')
       return aImprimer ? `${aImprimer} demande${aImprimer > 1 ? 's' : ''} à imprimer` : 'Rien à imprimer pour le moment'
     return outil(to).description ?? ''
@@ -46,7 +49,7 @@ export default function Dashboard() {
 
       {ACCUEIL.map((to, i) => {
         const o = outil(to)
-        const alerte = (to === '/impressions' && aImprimer > 0) || (to === '/messages' && nonLus > 0)
+        const alerte = (to === '/impressions' && aImprimer > 0) || (to === '/messages' && nonLus > 0) || (to === '/actus-clients' && commentaires > 0)
         return (
           <Link
             key={to}

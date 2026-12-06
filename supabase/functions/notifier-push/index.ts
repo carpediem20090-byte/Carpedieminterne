@@ -75,6 +75,12 @@ Deno.serve(async (req) => {
       titre = `💬 ${String(record.client_nom ?? 'Un client').slice(0, 60)}${num}`
       corps = String(record.apercu ?? '').slice(0, 120)
       url = '/messages'
+    } else if (table === 'actus_commentaires_recus') {
+      // commentaire d'un client sous une publication du fil d'actus
+      const num = record.numero ? ` (n° ${record.numero})` : ''
+      titre = `🗨️ ${String(record.client_nom ?? 'Un client').slice(0, 60)}${num} a commenté`
+      corps = `« ${String(record.post_titre ?? '').slice(0, 40)} » : ${String(record.apercu ?? '').slice(0, 100)}`
+      url = '/actus-clients'
     } else {
       return new Response('table ignorée', { status: 200 })
     }

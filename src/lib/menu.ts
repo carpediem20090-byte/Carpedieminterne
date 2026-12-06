@@ -11,6 +11,7 @@ export const OUTILS: Outil[] = [
   { to: '/panier', label: 'Panier cave (scan cigares)', court: 'Cave', icon: '🛒', description: 'Scanner les cigares d’un client' },
   { to: '/clients', label: 'Clients (fichier, visites, idées)', court: 'Clients', icon: '👤', description: 'Retrouver un client sans lui demander son nom' },
   { to: '/messages', label: 'Messages clients', court: 'Messages', icon: '✉️', description: 'Les clients vous écrivent depuis l’appli cigares' },
+  { to: '/actus-clients', label: 'Actus clients (fil de l’appli cigares)', court: 'Actus clients', icon: '📰', description: 'Publier une nouveauté, voir les réactions' },
   { to: '/impressions', label: 'Impressions clients', court: 'Impressions', icon: '🖨️', description: 'Documents envoyés par QR code ou par mail' },
   { to: '/releve', label: 'Relève (messages de l’équipe)', court: 'Relève', icon: '📋' },
   { to: '/colis', label: 'Colis clients (point relais)', court: 'Colis', icon: '📦' },
@@ -32,7 +33,7 @@ export const OUTILS: Outil[] = [
 ]
 
 /** Grandes tuiles de l'accueil. */
-export const ACCUEIL = ['/clients', '/messages', '/panier', '/impressions', '/etiquettes']
+export const ACCUEIL = ['/clients', '/messages', '/actus-clients', '/panier', '/impressions', '/etiquettes']
 /** Onglets de la barre du bas (entre « Accueil » et « Plus »). */
 export const BARRE = ['/panier', '/impressions', '/etiquettes']
 

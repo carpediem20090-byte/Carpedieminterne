@@ -8,6 +8,8 @@ import { relais } from './collectionClients'
 export type Conversation = {
   id: string; nom: string | null; numero: number | null; member_code: string | null; telephone: string | null
   dernier: string | null; dernier_le: string | null; non_lu: boolean
+  /** réponse préparée par l'assistant, à relire avant d'envoyer */
+  brouillon?: string | null
 }
 export type MessageFil = { id: string; du_client: boolean; auteur: string | null; contenu: string; le: string }
 

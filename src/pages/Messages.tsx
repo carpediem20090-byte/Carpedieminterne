@@ -56,6 +56,7 @@ export default function Messages() {
                 <div className="shrink-0 text-right">
                   <div className="text-xs text-encre/50">{quand(c.dernier_le)}</div>
                   {c.non_lu && <div className="mt-1 text-[11px] font-semibold text-corail">● nouveau</div>}
+                  {c.brouillon && <div className="mt-1 text-[11px] font-semibold text-laiton">✨ réponse prête</div>}
                 </div>
               </button>
             ))}
@@ -122,6 +123,15 @@ function Fil({ id, conv, retour }: { id: string; conv?: Conversation; retour: ()
           ))}
         <div ref={bas} />
       </div>
+
+      {conv?.brouillon && texte !== conv.brouillon && (
+        <div className="rounded-xl border border-laiton/50 bg-laiton/10 p-3 text-sm space-y-2">
+          <div className="text-xs font-semibold text-laiton">✨ Réponse proposée par l'assistant (pas encore envoyée)</div>
+          <p className="whitespace-pre-wrap">{conv.brouillon}</p>
+          <button onClick={() => setTexte(conv.brouillon ?? '')} className="rounded-lg bg-laiton text-white px-3 py-1.5 text-xs font-semibold">Reprendre ce texte</button>
+          <span className="text-[11px] text-encre/50 ml-2">Vous pourrez le corriger avant « Envoyer ».</span>
+        </div>
+      )}
 
       <div className="sticky bottom-16 bg-creme pt-2 pb-1">
         <div className="flex gap-2 items-end">
