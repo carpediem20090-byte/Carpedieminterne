@@ -289,3 +289,13 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
   - 11 codes secondaires (n° 031, 038, 185, 195, 199, 205, 217, 229, 252, 309, 509) reliés dans l'appli cigares ;
   - **les 764 codes de la liste sont maintenant tous reliés à une fiche dans l'appli cigares** ;
   - n° 521 Plasencia Azacualpa : toujours dans la liste, **reste retiré**.
+
+## 09/12/2026 — Impressions : « Préparation du PDF… » sans fin sur un iPhone
+- Constaté sur le téléphone de Matteo (iPhone) : demande avec 2 pages N&B, le PDF ne sortait jamais.
+- Cause probable : pdf.js 4 (mise en gris des PDF, ajoutée le 5 déc.) utilise des fonctions de Safari récentes (iOS 17.4 et plus) ; sur un iPhone moins à jour, il se bloque sans erreur.
+- **Correctif** :
+  1. version « legacy » de pdf.js (`pdfjs-dist/legacy/build/pdf.mjs` et son worker), dans `pdf.ts` et `couleur.ts` ;
+  2. mise en gris d'un PDF abandonnée au bout de 30 s : le PDF est gardé tel quel et l'appli affiche « ⚫ Pas passé en gris sur ce téléphone… choisissez Noir et blanc dans les réglages de l'imprimante » (`r.enCouleur`) ;
+  3. délai maximum de 90 s pour toute la préparation, puis message d'erreur.
+- Testé sous Chrome (2 pages en gris en moins d'une seconde). WebKit/Safari pas testable ici : à confirmer sur le téléphone de Matteo.
+- Nouveau compte équipe (9 déc.) : Matteo, `matteo@carpediem.com`, employé.
