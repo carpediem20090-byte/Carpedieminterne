@@ -299,3 +299,13 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
   3. délai maximum de 90 s pour toute la préparation, puis message d'erreur.
 - Testé sous Chrome (2 pages en gris en moins d'une seconde). WebKit/Safari pas testable ici : à confirmer sur le téléphone de Matteo.
 - Nouveau compte équipe (9 déc.) : Matteo, `matteo@carpediem.com`, employé.
+
+## 09/12/2026 — Écran blanc (Delphine) : filet de sécurité
+- Cause probable : après une mise en ligne, un téléphone qui avait gardé l'appli ouverte réclamait un morceau de code de l'ancienne version (supprimé par Vercel). `vercel.json` renvoyait alors `index.html` à la place, l'import échouait et rien ne s'affichait.
+- **Correctif** :
+  - `src/components/FiletSecurite.tsx` : `lazySur()` remplace `lazy()` dans `App.tsx` et recharge la page une fois par minute au plus si un morceau manque (y compris l'événement `vite:preloadError`) ;
+  - le composant `FiletSecurite` entoure toute l'appli et affiche « L'appli doit être rechargée », avec un bouton et le message d'erreur ;
+  - `index.html` : si rien n'est affiché au bout de 10 s (erreur au démarrage), écran « L'appli n'a pas pu démarrer », avec la dernière erreur ;
+  - `vercel.json` : `/assets/*` n'est plus réécrit vers `index.html` (vrai 404).
+- Testé : morceau supprimé → rechargement auto, puis écran « Recharger » si ça manque toujours, sans boucle ; erreur au démarrage → écran de secours au bout de 10 s.
+- Si l'écran de secours apparaît : la capture montre le message d'erreur exact, ce qui permet de corriger.
