@@ -253,3 +253,18 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
   2. « Carpe Diem – réponses proposées aux messages clients » : à 10 h 43, 14 h 43 et 18 h 43. Il écrit dans `messages_brouillons` pour chaque message client sans réponse.
 - 1er brouillon écrit le 6 déc. : « Du nouveau dans la cave 🎄 » (n° 495, 497, 500, 504, 505).
 - Testé en base, avec une transaction annulée : publication, réaction, commentaire, nom affiché, fil client. Pas encore testé sur un vrai téléphone : notification client, dépôt de photo.
+
+## 09/12/2026 — Cartes de collection manquantes après une vente (corrigé)
+- **Cause** :
+  - 168 des 762 cigares de la liste caisse n'avaient **aucune fiche reliée à leur code-barres** dans l'appli cigares (`cigar_barcodes`) ;
+  - `shop_unlock` ignorait donc ces cigares sans rien dire ;
+  - ce n'était pas un problème de « plusieurs cigares par vente ».
+  - 6 cartes manquaient chez 6 clients : Quai d'Orsay N°54 (×2), Timón Perla, Criolito Robusto, Don Tomás Blanc Robusto, Gurkha Master Class.
+- **Réparé** :
+  - les 168 sont reliés : 27 par n° caisse, 113 par nom (paires vérifiées une par une, les douteuses écartées), 1 nom identique, 27 fiches créées proprement (marque / modèle, origine seulement si sûre) ;
+  - les fiches reliées sont désarchivées et mises en stock ;
+  - les 6 cartes manquantes sont ajoutées à partir de l'historique des visites (date et nombre d'achats justes).
+  - Vérifié : tous les cigares achetés par tous les clients sont reliés, visibles et allumés.
+  - Table de travail `_caisse_a_relier_20261209`, gardée pour trace dans l'appli cigares.
+- **Filet de sécurité** (`shop_record_visit`, appli cigares) : si un article avec n° caisse est vendu sans fiche, son code est relié à la fiche du même n°. Sinon une fiche « À compléter » est créée (invisible du catalogue, visible dans la collection). Dans les deux cas, la carte du client s'allume. Testé dans une transaction annulée. Les articles sans n° (cadeaux, briquets…) sont ignorés.
+- À faire de temps en temps : compléter les fiches « À compléter » (`cigars.description like 'À compléter%'`).
