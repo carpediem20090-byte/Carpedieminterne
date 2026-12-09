@@ -282,3 +282,10 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
   - carte non obtenue : cigare gris et cadenas ;
   - grande carte : même fond, cigare dessiné dans la fenêtre photo, bloc d'infos sombre et or.
 - Pas encore testé sur un vrai téléphone (rendu vérifié sur un aperçu).
+- **Liste caisse cigares du 9 déc. 2026** (765 lignes) :
+  - aucun prix ni n° changé ;
+  - **2 nouveaux** : n° 510 Las Villas By The Book Toro Gordo (3100000026141, 16,50 €) et n° 511 Las Villas Selection 1939 Robusto (3100000026158, 14,50 €), ajoutés dans l'appli interne et reliés aux fiches existantes de l'appli cigares (origine et force vides) ;
+  - **6 cigares avec un autre code dans la liste** (n° 179, 210, 221, 253, 275, 519) : le code de la liste devient le **code principal** (c'est lui qui part dans le QR) et l'ancien passe dans `autres_codes` (étiquettes déjà collées toujours lues) ;
+  - 11 codes secondaires (n° 031, 038, 185, 195, 199, 205, 217, 229, 252, 309, 509) reliés dans l'appli cigares ;
+  - **les 764 codes de la liste sont maintenant tous reliés à une fiche dans l'appli cigares** ;
+  - n° 521 Plasencia Azacualpa : toujours dans la liste, **reste retiré**.
