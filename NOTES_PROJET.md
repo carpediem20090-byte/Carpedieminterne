@@ -268,3 +268,17 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
   - Table de travail `_caisse_a_relier_20261209`, gardée pour trace dans l'appli cigares.
 - **Filet de sécurité** (`shop_record_visit`, appli cigares) : si un article avec n° caisse est vendu sans fiche, son code est relié à la fiche du même n°. Sinon une fiche « À compléter » est créée (invisible du catalogue, visible dans la collection). Dans les deux cas, la carte du client s'allume. Testé dans une transaction annulée. Les articles sans n° (cadeaux, briquets…) sont ignorés.
 - À faire de temps en temps : compléter les fiches « À compléter » (`cigars.description like 'À compléter%'`).
+
+## 09/12/2026 — Collection client : photos et nouvelles cartes (appli cigares)
+- **Photo du client sur ses cartes** :
+  - sur une carte allumée, il touche « 📷 Ajouter ma photo » (appareil photo ou galerie) ; ensuite « Changer » ou « Retirer la photo » ;
+  - une photo par carte, réduite à 1600 px ;
+  - stockée dans le bucket privé `tastings`, dossier du client : personne d'autre ne la voit ;
+  - table `shop_photos` (une carte non obtenue ne peut pas recevoir de photo), fonctions dans `src/modules/boutique/api.ts`.
+- **Nouvelles cartes** :
+  - tuiles avec cadre doré, fond bois de boîte à cigares avec lueur aux couleurs du pays, **cigare dessiné** (`src/components/CigareDessin.tsx`, bague dorée aux couleurs du pays, braise) ;
+  - n° caisse, pastille du pays, marque en or, nom en police serif, **force en 5 traits** ;
+  - la photo du client remplace le dessin ;
+  - carte non obtenue : cigare gris et cadenas ;
+  - grande carte : même fond, cigare dessiné dans la fenêtre photo, bloc d'infos sombre et or.
+- Pas encore testé sur un vrai téléphone (rendu vérifié sur un aperçu).
