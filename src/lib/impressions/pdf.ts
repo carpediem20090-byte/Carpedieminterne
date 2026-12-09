@@ -14,6 +14,14 @@ export type FormatPapier = 'A4' | 'A3'
 const FORMATS = { A4: { l: 595.28, h: 841.89 }, A3: { l: 841.89, h: 1190.55 } } // points
 const MARGE = 18 // ≈ 6 mm, dans la zone imprimable des imprimantes
 
+/** Abandonne une étape trop longue (certains iPhone bloquent pdf.js sans erreur). */
+function avecDelai<T>(promesse: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise((ok, ko) => {
+    const t = setTimeout(() => ko(new Error(message)), ms)
+    promesse.then((v) => { clearTimeout(t); ok(v) }, (e) => { clearTimeout(t); ko(e) })
+  })
+}
+
 export const AUCUN_RECADRAGE: Recadrage = { haut: 0, bas: 0, gauche: 0, droite: 0 }
 
 /** Applique rotation (multiple de 90°) et recadrage à une image JPEG. */
@@ -66,8 +74,8 @@ function versGris(ctx: CanvasRenderingContext2D, w: number, h: number) {
  * grise (pdf.js), assez fine pour du texte (≈ 250 ppp en A4, 200 en A3).
  */
 async function pdfEnImagesGrises(octets: ArrayBuffer, format: FormatPapier): Promise<ArrayBuffer[]> {
-  const pdfjs = await import('pdfjs-dist')
-  const worker = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const worker = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default
   pdfjs.GlobalWorkerOptions.workerSrc = worker
   const doc = await pdfjs.getDocument({ data: new Uint8Array(octets.slice(0)) }).promise
   const coteLong = format === 'A3' ? 3300 : 2900 // pixels sur le grand côté
@@ -107,6 +115,8 @@ async function pdfEnImagesGrises(octets: ArrayBuffer, format: FormatPapier): Pro
 export async function construirePdf(pages: PagePourPdf[], copies: number, format: FormatPapier = 'A4') {
   const sortie = await PDFDocument.create()
   const ignores: string[] = []
+  /** PDF qui n'ont pas pu être passés en gris sur ce téléphone (gardés tels quels). */
+  const enCouleur: string[] = []
   const unExemplaire: number[] = [] // index des pages dans « sortie » pour 1 exemplaire
   const F = FORMATS[format]
 
@@ -132,10 +142,17 @@ export async function construirePdf(pages: PagePourPdf[], copies: number, format
     try {
       if (p.gris) {
         // Noir et blanc : pages redessinées en gris, puis rotation éventuelle.
-        for (const img of await pdfEnImagesGrises(p.octets, format)) {
-          await ajouterImage(await retoucherImage(img, p.rotation, null), 0)
+        // Si le téléphone n'y arrive pas (vieux iPhone, PDF trop lourd), on garde le PDF tel quel.
+        let images: ArrayBuffer[] | null = null
+        try {
+          images = await avecDelai(pdfEnImagesGrises(p.octets, format), 30000, 'N&B trop long')
+        } catch {
+          enCouleur.push(p.nom)
         }
-        continue
+        if (images) {
+          for (const img of images) await ajouterImage(await retoucherImage(img, p.rotation, null), 0)
+          continue
+        }
       }
       const source = await PDFDocument.load(p.octets, { ignoreEncryption: true })
       const sources = source.getPages()
@@ -173,7 +190,7 @@ export async function construirePdf(pages: PagePourPdf[], copies: number, format
   }
 
   const octets = await sortie.save()
-  return { octets, nbPages: sortie.getPageCount(), ignores }
+  return { octets, nbPages: sortie.getPageCount(), ignores, enCouleur }
 }
 
 /** Affiche A4 à poser au comptoir : QR code vers la page d'envoi. */

@@ -210,7 +210,7 @@ export function DetailDemande({
   const [copies, setCopies] = useState(demande.copies)
   const ETAT_VIDE: EtatPage = { rotation: 0, recadrage: null, retiree: false }
   const etat = (i: number) => etats[i] ?? ETAT_VIDE
-  const [pdf, setPdf] = useState<{ blob: Blob; url: string; nbPages: number; ignores: string[] } | null>(null)
+  const [pdf, setPdf] = useState<{ blob: Blob; url: string; nbPages: number; ignores: string[]; enCouleur: string[] } | null>(null)
   const [travail, setTravail] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [recadrer, setRecadrer] = useState<number | null>(null)
@@ -494,9 +494,15 @@ export function DetailDemande({
         )
       }
       if (!pages.length) throw new Error('Toutes les pages sont retirées.')
-      const r = await construirePdf(pages, copies, format)
+      // Jamais d'attente sans fin : au-delà de 90 s, on prévient (réessayer, ou imprimer depuis un autre appareil).
+      const r = await Promise.race([
+        construirePdf(pages, copies, format),
+        new Promise<never>((_, ko) =>
+          setTimeout(() => ko(new Error('Le PDF met trop de temps sur ce téléphone. Réessayez, ou passez en « Couleur » / sans « Tout en N&B ».')), 90000)
+        ),
+      ])
       const blob = new Blob([r.octets as Uint8Array<ArrayBuffer>], { type: 'application/pdf' })
-      setPdf({ blob, url: URL.createObjectURL(blob), nbPages: r.nbPages, ignores: [...r.ignores, ...nonImprimables] })
+      setPdf({ blob, url: URL.createObjectURL(blob), nbPages: r.nbPages, ignores: [...r.ignores, ...nonImprimables], enCouleur: r.enCouleur })
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'Préparation impossible')
     } finally {
@@ -698,6 +704,11 @@ export function DetailDemande({
           <p className="text-sm text-encre/70">
             PDF prêt : {pdf.nbPages} page{pdf.nbPages > 1 ? 's' : ''} A4.
           </p>
+          {pdf.enCouleur.length > 0 && (
+            <p className="text-sm text-laiton">
+              ⚫ Pas passé en gris sur ce téléphone : {pdf.enCouleur.join(', ')}. Choisissez « Noir et blanc » dans les réglages de l'imprimante.
+            </p>
+          )}
           {pdf.ignores.length > 0 && (
             <p className="text-sm text-corail">
               Pas dans le PDF (protégé ou format illisible), à imprimer depuis le mail : {pdf.ignores.join(', ')}

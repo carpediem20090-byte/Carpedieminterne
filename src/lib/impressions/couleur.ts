@@ -33,8 +33,8 @@ export async function imageEnCouleur(donnees: Blob): Promise<boolean> {
 
 /** Pour chaque page d'un PDF : en couleur ? (rendu en petit avec pdf.js) */
 export async function pdfEnCouleur(octets: ArrayBuffer): Promise<boolean[]> {
-  const pdfjs = await import('pdfjs-dist')
-  const worker = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs')
+  const worker = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default
   pdfjs.GlobalWorkerOptions.workerSrc = worker
   const doc = await pdfjs.getDocument({ data: new Uint8Array(octets.slice(0)) }).promise
   const res: boolean[] = []
