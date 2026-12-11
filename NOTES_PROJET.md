@@ -309,3 +309,4 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
   - `vercel.json` : `/assets/*` n'est plus réécrit vers `index.html` (vrai 404).
 - Testé : morceau supprimé → rechargement auto, puis écran « Recharger » si ça manque toujours, sans boucle ; erreur au démarrage → écran de secours au bout de 10 s.
 - Si l'écran de secours apparaît : la capture montre le message d'erreur exact, ce qui permet de corriger.
+- Fait le 11 déc. : n° 508 Montecristo Elba, code 3100000026165, 95 € (famille caisse CIGARES AUTRE). Origine Cuba ; format, force, compo inconnus, donc vides. Appli cigares : relié à la fiche existante « Montecristo Elba E.L 2025 » (même prix), mise en stock.
