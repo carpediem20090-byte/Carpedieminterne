@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
-  commenterActu, deposerPhotoActu, detailActu, enregistrerActu, listeActus, marquerCommentairesLus, photoActu,
+  commenterActu, deposerPhotoActu, deposerVideoActu, estVideo, VIDEO_MAX_MO, detailActu, enregistrerActu, listeActus, marquerCommentairesLus, photoActu,
   supprimerActu, supprimerCommentaireActu, type CommentaireActu, type PostActu,
 } from '../lib/actusClients'
 
@@ -63,7 +63,9 @@ export default function ActusClients() {
       {publies.length > 0 && <h2 className="text-sm font-semibold text-encre/70 pt-1">Publiées</h2>}
       {publies.map(p => (
         <button key={p.id} onClick={() => setParams({ p: p.id })} className="w-full text-left bg-white rounded-xl shadow-sm overflow-hidden flex">
-          {p.photos[0] && <img src={photoActu(p.photos[0])} alt="" className="w-20 h-20 object-cover shrink-0" />}
+          {p.photos[0] && (estVideo(p.photos[0])
+            ? <div className="w-20 h-20 shrink-0 bg-black text-white flex items-center justify-center text-2xl">🎬</div>
+            : <img src={photoActu(p.photos[0])} alt="" className="w-20 h-20 object-cover shrink-0" />)}
           <div className="p-3 min-w-0 flex-1">
             <div className="font-medium truncate">{p.titre || p.texte.slice(0, 60)}</div>
             <div className="text-xs text-encre/50">{p.auteur ? `${p.auteur} · ` : ''}{quand(p.publie_le)}</div>
@@ -87,6 +89,16 @@ function Editeur({ post, retour }: { post?: PostActu; retour: () => void }) {
   const [enCours, setEnCours] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
   const choix = useRef<HTMLInputElement>(null)
+  const choixVideo = useRef<HTMLInputElement>(null)
+  const [pctVideo, setPctVideo] = useState<number | null>(null)
+
+  async function ajouterVideo(f: File | undefined) {
+    if (!f) return
+    setErreur(null); setPctVideo(0)
+    try { const p = await deposerVideoActu(f, setPctVideo); setPhotos(ps => [...ps, p]) }
+    catch (e) { setErreur(e instanceof Error ? e.message : String(e)) }
+    setPctVideo(null)
+  }
 
   async function ajouterPhotos(fichiers: FileList | null) {
     if (!fichiers) return
@@ -127,7 +139,9 @@ function Editeur({ post, retour }: { post?: PostActu; retour: () => void }) {
       <div className="flex flex-wrap gap-2">
         {photos.map(p => (
           <div key={p} className="relative">
-            <img src={photoActu(p)} alt="" className="w-24 h-24 object-cover rounded-lg" />
+            {estVideo(p)
+              ? <video src={`${photoActu(p)}#t=0.1`} muted playsInline preload="metadata" className="w-24 h-24 object-cover rounded-lg bg-black" />
+              : <img src={photoActu(p)} alt="" className="w-24 h-24 object-cover rounded-lg" />}
             <button onClick={() => setPhotos(ps => ps.filter(x => x !== p))} className="absolute -top-2 -right-2 bg-corail text-white rounded-full w-6 h-6 text-xs">✕</button>
           </div>
         ))}
@@ -135,13 +149,24 @@ function Editeur({ post, retour }: { post?: PostActu; retour: () => void }) {
         {photos.length < 6 && (
           <button onClick={() => choix.current?.click()} className="w-24 h-24 rounded-lg border-2 border-dashed border-gray-300 text-sm text-encre/60">📷<br />Photo</button>
         )}
+        {pctVideo !== null && (
+          <div className="w-24 h-24 rounded-lg bg-gray-100 flex flex-col items-center justify-center gap-1 text-xs text-encre/60 px-2">
+            🎬 {pctVideo} %
+            <div className="w-full h-1.5 bg-gray-300 rounded"><div className="h-1.5 bg-havane rounded" style={{ width: `${pctVideo}%` }} /></div>
+          </div>
+        )}
+        {photos.length < 6 && pctVideo === null && !photos.some(estVideo) && (
+          <button onClick={() => choixVideo.current?.click()} className="w-24 h-24 rounded-lg border-2 border-dashed border-gray-300 text-sm text-encre/60">🎬<br />Vidéo</button>
+        )}
         <input ref={choix} type="file" accept="image/*" multiple hidden onChange={e => { ajouterPhotos(e.target.files); e.target.value = '' }} />
+        <input ref={choixVideo} type="file" accept="video/mp4,video/quicktime,video/webm,video/*" hidden onChange={e => { ajouterVideo(e.target.files?.[0]); e.target.value = '' }} />
       </div>
 
+      <p className="text-[11px] text-encre/50">Une vidéo par publication, {VIDEO_MAX_MO} Mo maximum (environ 30 s à 1 min). Envoi plus rapide en Wi-Fi.</p>
       {erreur && <p className="text-sm text-corail">{erreur}</p>}
       <div className="flex gap-2 pt-1">
-        <button onClick={() => enregistrer(false)} disabled={enCours || envoiPhoto > 0} className="flex-1 rounded-xl border border-havane text-havane py-3 text-sm font-semibold disabled:opacity-40">Garder en brouillon</button>
-        <button onClick={() => enregistrer(true)} disabled={enCours || envoiPhoto > 0 || (!texte.trim() && !photos.length)} className="flex-1 rounded-xl bg-havane text-white py-3 text-sm font-semibold disabled:opacity-40">{enCours ? '…' : '📣 Publier'}</button>
+        <button onClick={() => enregistrer(false)} disabled={enCours || envoiPhoto > 0 || pctVideo !== null} className="flex-1 rounded-xl border border-havane text-havane py-3 text-sm font-semibold disabled:opacity-40">Garder en brouillon</button>
+        <button onClick={() => enregistrer(true)} disabled={enCours || envoiPhoto > 0 || pctVideo !== null || (!texte.trim() && !photos.length)} className="flex-1 rounded-xl bg-havane text-white py-3 text-sm font-semibold disabled:opacity-40">{enCours ? '…' : '📣 Publier'}</button>
       </div>
       {post && <button onClick={jeter} className="text-xs text-corail underline">Supprimer ce brouillon</button>}
     </div>
@@ -182,7 +207,9 @@ function Detail({ id, retour }: { id: string; retour: () => void }) {
       <article className="bg-white rounded-xl shadow-sm overflow-hidden">
         {p.photos.length > 0 && (
           <div className={`grid gap-0.5 ${p.photos.length > 1 ? 'grid-cols-2' : ''}`}>
-            {p.photos.map(x => <img key={x} src={photoActu(x)} alt="" className="w-full object-cover max-h-80" />)}
+            {p.photos.map(x => estVideo(x)
+              ? <video key={x} src={`${photoActu(x)}#t=0.1`} controls playsInline preload="metadata" className="w-full max-h-80 bg-black col-span-2" />
+              : <img key={x} src={photoActu(x)} alt="" className="w-full object-cover max-h-80" />)}
           </div>
         )}
         <div className="p-3 space-y-1">

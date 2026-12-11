@@ -37,6 +37,29 @@ export async function deposerPhotoActu(fichier: File): Promise<string> {
   return path
 }
 
+export const estVideo = (path: string) => /\.(mp4|mov|webm)$/i.test(path)
+export const VIDEO_MAX_MO = 50
+
+/** Envoie une vidéo telle quelle (50 Mo max), avec l'avancement en % pour la barre de progression. */
+export async function deposerVideoActu(fichier: File, avancement: (pct: number) => void): Promise<string> {
+  if (fichier.size > VIDEO_MAX_MO * 1024 * 1024)
+    throw new Error(`Vidéo trop lourde (${Math.round(fichier.size / 1048576)} Mo, maximum ${VIDEO_MAX_MO} Mo). Coupez-la ou filmez plus court.`)
+  const ext = /quicktime/.test(fichier.type) || /\.mov$/i.test(fichier.name) ? 'mov' : /webm/.test(fichier.type) ? 'webm' : 'mp4'
+  const type = ext === 'mov' ? 'video/quicktime' : ext === 'webm' ? 'video/webm' : 'video/mp4'
+  const { path, signedUrl } = await relais<{ path: string; signedUrl: string }>({ action: 'actus_photo', nom: `video.${ext}` })
+  await new Promise<void>((ok, ko) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('PUT', signedUrl)
+    xhr.setRequestHeader('Content-Type', type)
+    xhr.setRequestHeader('apikey', CAVE_KEY)
+    xhr.upload.onprogress = (e) => e.lengthComputable && avancement(Math.round((e.loaded / e.total) * 100))
+    xhr.onload = () => (xhr.status < 300 ? ok() : ko(new Error(`Vidéo non envoyée (${xhr.status})`)))
+    xhr.onerror = () => ko(new Error('Vidéo non envoyée : connexion coupée. Réessayez en Wi-Fi.'))
+    xhr.send(fichier)
+  })
+  return path
+}
+
 /** Commentaires de clients pas encore vus par l'équipe (pastille). */
 export function useCommentairesNonLus(): number {
   const [n, setN] = useState(0)
