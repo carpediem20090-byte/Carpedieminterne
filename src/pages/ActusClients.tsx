@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
   commenterActu, deposerPhotoActu, deposerVideoActu, estVideo, VIDEO_MAX_MO, detailActu, enregistrerActu, listeActus, marquerCommentairesLus, photoActu,
-  supprimerActu, supprimerCommentaireActu, type CommentaireActu, type PostActu,
+  supprimerActu, supprimerCommentaireActu, type CommentaireActu, type PostActu, type Reaction,
 } from '../lib/actusClients'
 
 const quand = (s: string | null) => s ? new Date(s).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''
@@ -174,7 +174,7 @@ function Editeur({ post, retour }: { post?: PostActu; retour: () => void }) {
 }
 
 function Detail({ id, retour }: { id: string; retour: () => void }) {
-  const [d, setD] = useState<{ post: PostActu; commentaires: CommentaireActu[]; reactions: Record<string, number> } | null>(null)
+  const [d, setD] = useState<{ post: PostActu; commentaires: CommentaireActu[]; reactions: Record<string, number>; qui?: Reaction[] } | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [texte, setTexte] = useState('')
   const [envoi, setEnvoi] = useState(false)
@@ -219,6 +219,20 @@ function Detail({ id, retour }: { id: string; retour: () => void }) {
           <p className="text-sm pt-1">{Object.keys(d.reactions).length ? Object.entries(d.reactions).map(([e, n]) => <span key={e} className="mr-3">{e} {n}</span>) : <span className="text-encre/50">Pas encore de réaction</span>}</p>
         </div>
       </article>
+
+      {(d.qui?.length ?? 0) > 0 && (
+        <section className="bg-white rounded-xl shadow-sm p-3 space-y-1.5">
+          <h2 className="text-sm font-semibold text-encre/70">Qui a réagi ({d.qui!.length})</h2>
+          {d.qui!.map((r, i) => (
+            <div key={i} className="flex items-center gap-2 text-sm">
+              <span className="text-lg leading-none">{r.emoji}</span>
+              <span className="font-medium">{r.nom}</span>
+              {r.numero != null && <span className="px-1.5 rounded bg-havane text-white text-[11px] font-bold tabular-nums">n° {r.numero}</span>}
+              <span className="ml-auto text-[11px] text-encre/50">{quand(r.le)}</span>
+            </div>
+          ))}
+        </section>
+      )}
 
       <h2 className="text-sm font-semibold text-encre/70">Commentaires ({d.commentaires.length})</h2>
       {d.commentaires.map(c => (

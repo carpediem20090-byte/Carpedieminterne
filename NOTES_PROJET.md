@@ -323,3 +323,4 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
 - Appli cigares (`/actus`) : lecteur vidéo dans la page (`playsInline`, 1re image affichée).
 - À savoir : par défaut, l'iPhone filme en HEVC (.mov), que certains Android lisent mal. Pour être lisible partout : Réglages > Appareil photo > Formats > « Le plus compatible ». Pas encore testé avec une vraie vidéo.
 - 11 déc. : publication Montecristo Elba réécrite en version vendeuse (« Le cigare des fêtes est arrivé 🎄✨ »), photo gardée, pas de nouvelle notification. La tâche planifiée hebdo applique le même ton.
+- 11 déc. : dans Actus clients, le détail d'une publication montre maintenant **« Qui a réagi »** (emoji, « Prénom N. », n° client, date). Fourni par le relais v7 (`actus_post` → `qui`), réservé à l'équipe ; les clients ne voient que les compteurs.

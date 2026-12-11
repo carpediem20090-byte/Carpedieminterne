@@ -15,8 +15,9 @@ export type CommentaireActu = { id: string; contenu: string; nom_affiche: string
 export const photoActu = (path: string) => `${CAVE_URL}/storage/v1/object/public/actus/${path}`
 
 export const listeActus = async () => (await relais<{ posts: PostActu[] }>({ action: 'actus_liste' })).posts
+export type Reaction = { emoji: string; nom: string; numero: number | null; le: string }
 export const detailActu = (id: string) =>
-  relais<{ post: PostActu; commentaires: CommentaireActu[]; reactions: Record<string, number> }>({ action: 'actus_post', id })
+  relais<{ post: PostActu; commentaires: CommentaireActu[]; reactions: Record<string, number>; qui?: Reaction[] }>({ action: 'actus_post', id })
 export const enregistrerActu = (p: { id?: string; titre: string; texte: string; photos: string[]; publier: boolean }) =>
   relais<{ id: string; notifies: number }>({ action: 'actus_enregistrer', ...p })
 export const supprimerActu = (id: string) => relais({ action: 'actus_supprimer', id })
