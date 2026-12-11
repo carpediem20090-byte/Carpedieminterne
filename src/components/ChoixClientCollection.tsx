@@ -63,10 +63,10 @@ export default function ChoixClientCollection({ fermer, choisir }: { fermer: () 
             ＋ Créer son compte<span className="block text-xs font-normal opacity-90">pas d'appli, pas de mot de passe</span>
           </button>
         </div>
-        <label className="block text-sm font-medium pt-1">Déjà client ? Son code (4 chiffres) ou les 4 derniers chiffres de son téléphone</label>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="ex. 1012 ou 2958" inputMode="numeric"
-          className="w-full rounded-xl border-2 border-havane/30 px-4 py-3 text-2xl tracking-widest text-center focus:outline-none focus:border-havane" />
-        <p className="text-xs text-encre/50">Le nom marche aussi (clavier normal).</p>
+        <label className="block text-sm font-medium pt-1">Déjà client ? Son nom, son code (4 chiffres) ou les 4 derniers chiffres de son téléphone</label>
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="ex. Dupont, 1012 ou 2958" type="search"
+          autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
+          className="w-full rounded-xl border-2 border-havane/30 px-4 py-3 text-xl text-center focus:outline-none focus:border-havane" />
         {charge && <p className="text-sm text-encre/50">Recherche…</p>}
         {erreur && <p className="text-sm text-corail">{erreur}</p>}
         {!charge && q.trim().length >= 2 && !res.length && !erreur && (

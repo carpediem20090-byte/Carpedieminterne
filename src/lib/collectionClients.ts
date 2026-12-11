@@ -9,6 +9,7 @@ export type ClientCollection = {
   numero?: number | null
   appli?: boolean
   derniere_visite?: string | null
+  nb_visites?: number
   nom: string | null
   pseudo: string | null
   email: string | null

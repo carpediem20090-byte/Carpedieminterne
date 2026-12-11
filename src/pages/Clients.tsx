@@ -72,14 +72,14 @@ function Recherche({ ouvrir }: { ouvrir: (code: string) => void }) {
           ＋ Créer son compte<span className="block text-xs font-normal opacity-90">pas d'appli, pas de mot de passe</span>
         </button>
       </div>
-      <label className="block text-sm font-medium">Déjà client ? Son code (4 chiffres) ou les 4 derniers chiffres de son téléphone</label>
-      <input value={q} onChange={e => setQ(e.target.value)} inputMode="numeric" autoComplete="off"
-        placeholder="ex. 1012 ou 2958"
-        className="w-full rounded-2xl border-2 border-havane/30 px-4 py-3.5 text-2xl tracking-widest text-center focus:outline-none focus:border-havane" />
+      <label className="block text-sm font-medium">Déjà client ? Son nom, son code (4 chiffres) ou les 4 derniers chiffres de son téléphone</label>
+      <input value={q} onChange={e => setQ(e.target.value)} type="search" autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false}
+        placeholder="ex. Dupont, 1012 ou 2958"
+        className="w-full rounded-2xl border-2 border-havane/30 px-4 py-3.5 text-xl text-center focus:outline-none focus:border-havane" />
 
       {erreur && <p className="text-sm text-corail">{erreur}</p>}
       <div className="flex items-baseline justify-between">
-        <h2 className="text-sm font-semibold text-encre/60">{res ? (charge ? 'Recherche…' : `${res.length} résultat${res.length > 1 ? 's' : ''}`) : 'Vus récemment en caisse'}</h2>
+        <h2 className="text-sm font-semibold text-encre/60">{res ? (charge ? 'Recherche…' : `${res.length} résultat${res.length > 1 ? 's' : ''}`) : `Tous nos clients${recents ? ` (${recents.length})` : ''} · derniers venus en premier`}</h2>
       </div>
       {res && !charge && res.length === 0 && (
         <div className="rounded-xl bg-white border p-4 text-sm space-y-2">
@@ -88,7 +88,7 @@ function Recherche({ ouvrir }: { ouvrir: (code: string) => void }) {
         </div>
       )}
       {!res && recents === null && <p className="text-sm text-encre/50">Chargement…</p>}
-      {!res && recents?.length === 0 && <p className="text-sm text-encre/50">Personne pour l'instant : les clients choisis dans le Panier cave apparaîtront ici.</p>}
+      {!res && recents?.length === 0 && <p className="text-sm text-encre/50">Pas encore de client.</p>}
       <div className="rounded-2xl bg-white border divide-y overflow-hidden">
         {liste.map(c => (
           <button key={c.member_code} onClick={() => ouvrir(c.member_code)} className="w-full text-left px-4 py-3 flex items-center gap-3 active:bg-creme">
@@ -96,7 +96,7 @@ function Recherche({ ouvrir }: { ouvrir: (code: string) => void }) {
             <span className="min-w-0 flex-1">
               <span className="block font-medium truncate">{nomClient(c)}</span>
               <span className="block text-xs text-encre/50 truncate">
-                {[c.telephone ? '📞 ' + finTel(c.telephone) : null, c.derniere_visite ? 'vu ' + quand(c.derniere_visite) : null, c.appli ? '📱 appli' : null].filter(Boolean).join(' · ')}
+                {[c.telephone ? '📞 ' + finTel(c.telephone) : null, c.derniere_visite ? 'vu ' + quand(c.derniere_visite) : (res ? null : 'pas encore venu en caisse'), c.nb_visites && c.nb_visites > 1 ? `${c.nb_visites} visites` : null, c.appli ? '📱 appli' : null].filter(Boolean).join(' · ')}
               </span>
             </span>
             <span className="text-encre/30">›</span>
