@@ -324,3 +324,9 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
 - À savoir : par défaut, l'iPhone filme en HEVC (.mov), que certains Android lisent mal. Pour être lisible partout : Réglages > Appareil photo > Formats > « Le plus compatible ». Pas encore testé avec une vraie vidéo.
 - 11 déc. : publication Montecristo Elba réécrite en version vendeuse (« Le cigare des fêtes est arrivé 🎄✨ »), photo gardée, pas de nouvelle notification. La tâche planifiée hebdo applique le même ton.
 - 11 déc. : dans Actus clients, le détail d'une publication montre maintenant **« Qui a réagi »** (emoji, « Prénom N. », n° client, date). Fourni par le relais v7 (`actus_post` → `qui`), réservé à l'équipe ; les clients ne voient que les compteurs.
+
+## 11/12/2026 — Page Clients : tous les clients + recherche par nom
+- Avant, « Vus récemment en caisse » ne montrait que les 15 derniers clients passés en caisse. Un client venu plus tôt, ou jamais venu, n'apparaissait pas (cas de Pascal Dionisi, n° 1011, compte intact).
+- `shop_recent_clients` (appli cigares) renvoie maintenant **tous les clients** (comptes admin exclus, 500 max) : les derniers venus en premier, puis ceux jamais venus. Champs `nb_visites` et `cree_le` ajoutés. Le relais n'a pas changé (action `recents`).
+- Page Clients : titre « Tous nos clients (N) · derniers venus en premier ». Chaque ligne indique « pas encore venu en caisse » ou « N visites ».
+- Champ de recherche (page Clients et choix du client dans le Panier cave) : **clavier normal** (n'était plus numérique seul), libellé « Son nom, son code (4 chiffres) ou les 4 derniers chiffres de son téléphone ». La recherche par nom existait déjà côté serveur (nom partiel, sans accents ni majuscules) ; testée : « dion », « pascal dio », « francois ».
