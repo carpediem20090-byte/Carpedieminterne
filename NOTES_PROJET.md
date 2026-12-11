@@ -312,3 +312,13 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
 - Si l'écran de secours apparaît : la capture montre le message d'erreur exact, ce qui permet de corriger.
 - Fait le 11 déc. : n° 508 Montecristo Elba, code 3100000026165, 95 € (famille caisse CIGARES AUTRE). Origine Cuba ; format, force, compo inconnus, donc vides. Appli cigares : relié à la fiche existante « Montecristo Elba E.L 2025 » (même prix), mise en stock.
 - 11 déc. : n° 508 Montecristo Elba = Edición Limitada 2025 (90 ans de Montecristo), grand robusto 146 × 54 (sources : Habanos, Cigar Aficionado, cigars-connect). Fiche appli cigares complétée (format, longueur, bague), temps ≈ 60 min. Brouillon « Nouveau en cave : Montecristo Elba 🇨🇺 » à relire dans Actus clients. Le prix de 95 € est-il celui d'un cigare ou d'un coffret ? À confirmer par le patron.
+
+## 11/12/2026 — Vidéos dans le fil d'actus clients
+- Une vidéo par publication, en plus des photos ; elle est rangée dans `actus_posts.photos` (reconnue à son extension .mp4/.mov/.webm, `estVideo()` dans les deux applis).
+- Bucket `actus` : 50 Mo max, types image + `video/mp4`, `video/quicktime`, `video/webm`. Relais v6 : `actus_photo` garde l'extension (png/jpg/mp4/mov/webm).
+- Appli interne (`ActusClients.tsx`, `deposerVideoActu` dans `actusClients.ts`) :
+  - bouton « 🎬 Vidéo » ;
+  - fichier envoyé tel quel (pas de compression), barre d'avancement ;
+  - message clair si la vidéo dépasse 50 Mo.
+- Appli cigares (`/actus`) : lecteur vidéo dans la page (`playsInline`, 1re image affichée).
+- À savoir : par défaut, l'iPhone filme en HEVC (.mov), que certains Android lisent mal. Pour être lisible partout : Réglages > Appareil photo > Formats > « Le plus compatible ». Pas encore testé avec une vraie vidéo.
