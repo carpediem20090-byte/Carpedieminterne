@@ -208,6 +208,7 @@ export default function GenerateurCarte({
   const [idee, setIdee] = useState('')
   const [sujet, setSujet] = useState<Sujet>(() => autreSujet(occasionPour(dossier)))
   const [styleTire, setStyleTire] = useState<string | null>(null)
+  const [hauteQualite, setHauteQualite] = useState(false)
   const [reglages, setReglages] = useState<ReglagesTexte>(() => reglagesParDefaut(occasionPour(dossier).texte))
   const [img, setImg] = useState<HTMLImageElement | null>(null)
   const [fond, setFond] = useState<Blob | null>(null)
@@ -236,7 +237,9 @@ export default function GenerateurCarte({
       .filter(Boolean)
       .join(' ')
     try {
-      const { data, error } = await supabase.functions.invoke('generer-carte', { body: { prompt } })
+      const { data, error } = await supabase.functions.invoke('generer-carte', {
+        body: { prompt, qualite: hauteQualite ? 'haute' : 'standard' },
+      })
       if (error) {
         let msg = error.message
         try {
@@ -355,6 +358,16 @@ export default function GenerateurCarte({
             className="w-full border rounded-lg px-3 py-2"
           />
         </div>
+
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={hauteQualite} onChange={(e) => setHauteQualite(e.target.checked)} className="mt-1" />
+          <span>
+            Qualité supérieure
+            <span className="block text-xs text-encre/50">
+              Plus fin, mais seulement 5 ou 6 images par jour (au lieu d’une trentaine) dans l’offre gratuite.
+            </span>
+          </span>
+        </label>
 
         <button
           onClick={generer}

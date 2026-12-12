@@ -5,7 +5,13 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 
-const MODELE = '@cf/black-forest-labs/flux-2-klein-9b'
+// klein-4b par défaut (≈ 310 neurones l'image en 1280 × 1920 → une trentaine d'images par jour
+// dans l'offre gratuite de 10 000 neurones) ; klein-9b en « qualité supérieure » (≈ 1 600 neurones,
+// soit 5 à 6 images par jour).
+const MODELES = {
+  standard: '@cf/black-forest-labs/flux-2-klein-4b',
+  haute: '@cf/black-forest-labs/flux-2-klein-9b',
+} as const
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -42,8 +48,11 @@ Deno.serve(async (req) => {
   if (!compte || !jeton) return json({ erreur: 'Génération pas encore configurée (clés Cloudflare manquantes).' }, 503)
 
   let prompt = ''
+  let qualite: keyof typeof MODELES = 'standard'
   try {
-    prompt = String((await req.json()).prompt ?? '').trim()
+    const corps = await req.json()
+    prompt = String(corps.prompt ?? '').trim()
+    if (corps.qualite === 'haute') qualite = 'haute'
   } catch {
     /* corps invalide */
   }
@@ -55,7 +64,7 @@ Deno.serve(async (req) => {
   form.append('height', '1920')
   form.append('seed', String(Math.floor(Math.random() * 2_000_000_000)))
 
-  const rep = await fetch(`https://api.cloudflare.com/client/v4/accounts/${compte}/ai/run/${MODELE}`, {
+  const rep = await fetch(`https://api.cloudflare.com/client/v4/accounts/${compte}/ai/run/${MODELES[qualite]}`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${jeton}` },
     body: form,
