@@ -1,440 +1,390 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { supabase } from '../lib/supabase'
+import { useAuth } from '../contexts/AuthContext'
 import {
-  chargerImage,
-  chargerPolices,
+  BUCKET_CARTES,
   dessinerFeuille,
-  exporterJpeg,
+  feuilleJpeg,
   resolution,
-  type Couleur,
-  type Disposition,
-  type PositionTexte,
-  type Reglages,
-  type Visuel,
+  telechargerCarte,
+  type CarteVoeux,
+  type ImpressionCarte,
 } from '../lib/cartesVoeux'
 
-const CLE_REGLAGES = 'cd_cartes_voeux_reglages'
-const CLE_SHARP = 'cd_adresse_sharp'
-const SHARP_DEFAUT = '192.168.1.13'
-const PX_300DPI = 300 / 25.4
+const SHARP = 'http://192.168.1.13/submit_print.html'
 
-const REGLAGES_DEFAUT: Reglages = {
-  disposition: 'debout',
-  message: '',
-  position: 'aucun',
-  couleur: 'blanc',
-  signature: false,
-  traits: true,
-}
-
-function lireReglages(): Reglages {
-  try {
-    const brut = localStorage.getItem(CLE_REGLAGES)
-    if (brut) return { ...REGLAGES_DEFAUT, ...JSON.parse(brut) }
-  } catch {
-    /* rien */
-  }
-  return REGLAGES_DEFAUT
-}
-
-function lireSharp(): string {
-  try {
-    return localStorage.getItem(CLE_SHARP) || SHARP_DEFAUT
-  } catch {
-    return SHARP_DEFAUT
-  }
+function chargerDimensions(fichier: File): Promise<{ l: number; h: number }> {
+  return new Promise((ok, ko) => {
+    const url = URL.createObjectURL(fichier)
+    const img = new Image()
+    img.onload = () => {
+      ok({ l: img.naturalWidth, h: img.naturalHeight })
+      URL.revokeObjectURL(url)
+    }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      ko(new Error(`« ${fichier.name} » n’est pas une image lisible (JPG ou PNG)`))
+    }
+    img.src = url
+  })
 }
 
 export default function CartesVoeux() {
-  const [visuels, setVisuels] = useState<(Visuel | null)[]>([null, null])
-  const [memeVisuel, setMemeVisuel] = useState(true)
-  const [reglages, setReglages] = useState<Reglages>(lireReglages)
-  const [nomFichier, setNomFichier] = useState('')
-  const [sharp, setSharp] = useState(lireSharp)
-  const [modifSharp, setModifSharp] = useState(false)
+  const { profile } = useAuth()
+  const [cartes, setCartes] = useState<CarteVoeux[]>([])
+  const [vignettes, setVignettes] = useState<Record<string, string>>({})
+  const [chargement, setChargement] = useState(true)
+  const [envoi, setEnvoi] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
-  const [travail, setTravail] = useState<string | null>(null)
-  const [pret, setPret] = useState<{ blob: Blob; url: string; nom: string } | null>(null)
-  const apercu = useRef<HTMLCanvasElement>(null)
-  const [policesOk, setPolicesOk] = useState(false)
+  const [ouverte, setOuverte] = useState<CarteVoeux | null>(null)
+  const [file, setFile] = useState<ImpressionCarte[]>([])
+
+  async function charger() {
+    const { data, error } = await supabase.from('cartes_voeux').select('*').order('cree_le', { ascending: false })
+    if (error) setErreur(error.message)
+    const liste = (data as CarteVoeux[]) ?? []
+    setCartes(liste)
+    setChargement(false)
+    if (liste.length) {
+      const { data: urls } = await supabase.storage.from(BUCKET_CARTES).createSignedUrls(
+        liste.map((c) => c.chemin),
+        3600,
+      )
+      const m: Record<string, string> = {}
+      urls?.forEach((u, i) => {
+        if (u.signedUrl) m[liste[i].id] = u.signedUrl
+      })
+      setVignettes(m)
+    }
+  }
+
+  async function chargerFile() {
+    const { data } = await supabase
+      .from('cartes_impressions')
+      .select('*')
+      .in('statut', ['attente', 'en_cours', 'erreur'])
+      .order('cree_le', { ascending: true })
+    setFile((data as ImpressionCarte[]) ?? [])
+  }
 
   useEffect(() => {
-    chargerPolices().then(() => setPolicesOk(true))
+    charger()
+    chargerFile()
+    const t = setInterval(chargerFile, 5000)
+    return () => clearInterval(t)
   }, [])
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(CLE_REGLAGES, JSON.stringify(reglages))
-    } catch {
-      /* rien */
-    }
-  }, [reglages])
-
-  const effectifs = memeVisuel ? [visuels[0], visuels[0]] : visuels
-
-  // Aperçu (≈ 3 px par mm) redessiné à chaque changement.
-  useEffect(() => {
-    if (!apercu.current) return
-    dessinerFeuille(apercu.current, effectifs, reglages, 3)
-    // Le fichier prêt ne correspond plus à ce qui est affiché.
-    setPret((p) => {
-      if (p) URL.revokeObjectURL(p.url)
-      return null
-    })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visuels, memeVisuel, reglages, policesOk])
-
-  const maj = <K extends keyof Reglages>(k: K, v: Reglages[K]) => setReglages((r) => ({ ...r, [k]: v }))
-
-  async function choisir(i: number, fichier: File | undefined) {
-    if (!fichier) return
+  async function ajouter(fichiers: FileList | null) {
+    if (!fichiers?.length || !profile) return
     setErreur(null)
-    try {
-      const v = await chargerImage(fichier)
-      setVisuels((anc) => {
-        const n = [...anc]
-        const ancien = n[i]
-        if (ancien) URL.revokeObjectURL(ancien.url)
-        n[i] = v
-        return n
-      })
-      if (i === 0 && !nomFichier) setNomFichier(v.nom.replace(/\.[^.]+$/, ''))
-    } catch (e) {
-      setErreur(e instanceof Error ? e.message : 'Image illisible')
-    }
-  }
-
-  function nomPropre(): string {
-    const base = (nomFichier.trim() || 'cartes-voeux')
-      .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
-      .replace(/[^A-Za-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .toLowerCase()
-    return `${base || 'cartes-voeux'}.jpg`
-  }
-
-  async function preparer() {
-    if (!effectifs[0] && !effectifs[1]) {
-      setErreur('Choisissez d’abord au moins un visuel.')
-      return null
-    }
-    setErreur(null)
-    setTravail('Préparation de la feuille en haute définition…')
-    try {
-      // Laisse le temps à l'écran d'afficher le message avant le gros calcul.
-      await new Promise((r) => setTimeout(r, 30))
-      const canvas = document.createElement('canvas')
-      dessinerFeuille(canvas, effectifs, reglages, PX_300DPI)
-      const blob = await exporterJpeg(canvas)
-      canvas.width = canvas.height = 0
-      const p = { blob, url: URL.createObjectURL(blob), nom: nomPropre() }
-      setPret((anc) => {
-        if (anc) URL.revokeObjectURL(anc.url)
-        return p
-      })
-      return p
-    } catch (e) {
-      setErreur(e instanceof Error ? e.message : 'Préparation impossible')
-      return null
-    } finally {
-      setTravail(null)
-    }
-  }
-
-  async function telecharger() {
-    const p = pret ?? (await preparer())
-    if (!p) return
-    const a = document.createElement('a')
-    a.href = p.url
-    a.download = p.nom
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-  }
-
-  async function partager() {
-    const p = pret ?? (await preparer())
-    if (!p) return
-    const fichier = new File([p.blob], p.nom, { type: 'image/jpeg' })
-    if (navigator.canShare?.({ files: [fichier] })) {
+    const liste = Array.from(fichiers)
+    for (let i = 0; i < liste.length; i++) {
+      const f = liste[i]
+      setEnvoi(`Envoi de l’image ${i + 1} sur ${liste.length}…`)
       try {
-        await navigator.share({ files: [fichier], title: p.nom })
-      } catch {
-        /* partage annulé */
+        const dim = await chargerDimensions(f)
+        const ext = f.type === 'image/png' ? 'png' : f.type === 'image/webp' ? 'webp' : 'jpg'
+        const chemin = `${crypto.randomUUID()}.${ext}`
+        const { error: e1 } = await supabase.storage
+          .from(BUCKET_CARTES)
+          .upload(chemin, f, { contentType: f.type || 'image/jpeg' })
+        if (e1) throw new Error(e1.message)
+        const titre = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 80) || 'Carte'
+        const { error: e2 } = await supabase
+          .from('cartes_voeux')
+          .insert({ titre, chemin, largeur: dim.l, hauteur: dim.h, ajoute_par: profile.id })
+        if (e2) throw new Error(e2.message)
+      } catch (e) {
+        setErreur(e instanceof Error ? e.message : 'Envoi impossible')
       }
-    } else {
-      window.open(p.url, '_blank')
     }
+    setEnvoi(null)
+    charger()
   }
 
-  function ouvrirSharp() {
-    const adresse = sharp.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, '')
-    window.open(`http://${adresse}/submit_print.html`, '_blank', 'noopener')
-  }
-
-  function enregistrerSharp(v: string) {
-    setSharp(v)
-    try {
-      localStorage.setItem(CLE_SHARP, v.trim())
-    } catch {
-      /* rien */
-    }
-  }
-
-  const avertissements = effectifs
-    .filter((v): v is Visuel => !!v)
-    .filter((v, i, t) => t.indexOf(v) === i)
-    .map((v) => ({ v, dpi: resolution(v.img) }))
-    .filter((x) => x.dpi < 200)
+  const titreDe = (id: string) => cartes.find((c) => c.id === id)?.titre ?? 'Carte'
 
   return (
     <div className="space-y-5 pb-6">
-      <div>
-        <h1 className="text-lg font-semibold text-havane">💌 Cartes de vœux</h1>
-        <p className="text-sm text-encre/60">
-          2 cartes 10 × 15 cm sur une feuille A4, prêtes à envoyer à la Sharp.
-        </p>
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-semibold text-havane">💌 Cartes de vœux</h1>
+          <p className="text-sm text-encre/60">Choisissez une carte, Imprimer : 2 cartes 10 × 15 sur un A4 cartonné.</p>
+        </div>
+        <label className="shrink-0 text-sm font-medium text-white bg-havane rounded-lg px-3 py-2 cursor-pointer">
+          + Ajouter
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              ajouter(e.target.files)
+              e.target.value = ''
+            }}
+          />
+        </label>
       </div>
 
-      {/* 1. Visuels */}
-      <section className="bg-white rounded-2xl shadow-sm p-4 space-y-3">
-        <h2 className="font-semibold text-havane">1. Les visuels</h2>
-        <p className="text-xs text-encre/60">
-          Une image faite avec ChatGPT (ou une photo). Elle remplit toute la carte et se tourne toute seule si besoin.
-        </p>
-        <ChoixVisuel
-          titre={memeVisuel ? 'Visuel des 2 cartes' : 'Carte 1'}
-          visuel={visuels[0]}
-          onChoix={(f) => choisir(0, f)}
+      {envoi && <p className="text-sm text-havane">{envoi}</p>}
+      {erreur && <p className="text-sm text-corail">{erreur}</p>}
+
+      {file.length > 0 && (
+        <section className="bg-white rounded-2xl shadow-sm p-3 space-y-2">
+          <h2 className="text-sm font-semibold text-havane">File d’impression</h2>
+          {file.map((j) => (
+            <LigneFile key={j.id} job={j} titre={titreDe(j.carte_id)} onChange={chargerFile} />
+          ))}
+        </section>
+      )}
+
+      {chargement ? (
+        <p className="text-sm text-encre/60">Chargement…</p>
+      ) : cartes.length === 0 ? (
+        <div className="bg-white rounded-2xl shadow-sm p-6 text-center text-sm text-encre/60">
+          Aucune carte pour l’instant. Touchez « + Ajouter » pour envoyer vos images (une image = une carte 10 × 15).
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-3">
+          {cartes.map((c) => (
+            <button
+              key={c.id}
+              onClick={() => setOuverte(c)}
+              className="bg-white rounded-xl shadow-sm p-2 text-left active:scale-[0.98] transition"
+            >
+              <div className="aspect-[2/3] rounded-lg overflow-hidden bg-creme">
+                {vignettes[c.id] && (
+                  <img src={vignettes[c.id]} alt="" loading="lazy" className="w-full h-full object-cover" />
+                )}
+              </div>
+              <p className="mt-1 text-xs font-medium truncate">{c.titre}</p>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <p className="text-xs text-encre/50 text-center">
+        L’impression part du PC du tabac.{' '}
+        <Link to="/poste-impression" className="underline">
+          Régler ce PC comme poste d’impression
+        </Link>
+      </p>
+
+      {ouverte && (
+        <FicheCarte
+          carte={ouverte}
+          onFermer={() => setOuverte(null)}
+          onChange={() => {
+            charger()
+            chargerFile()
+          }}
         />
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={memeVisuel} onChange={(e) => setMemeVisuel(e.target.checked)} />
-          Même visuel sur les 2 cartes
-        </label>
-        {!memeVisuel && <ChoixVisuel titre="Carte 2" visuel={visuels[1]} onChoix={(f) => choisir(1, f)} />}
-        {avertissements.map(({ v, dpi }) => (
-          <p key={v.url} className="text-xs text-corail">
-            ⚠️ « {v.nom} » est un peu petite ({dpi} points par pouce à l’impression) : elle risque d’être légèrement
-            floue.
-          </p>
-        ))}
-      </section>
-
-      {/* 2. Mise en page */}
-      <section className="bg-white rounded-2xl shadow-sm p-4 space-y-3">
-        <h2 className="font-semibold text-havane">2. La mise en page</h2>
-        <div className="grid grid-cols-2 gap-2">
-          <Bouton actif={reglages.disposition === 'debout'} onClick={() => maj('disposition', 'debout' as Disposition)}>
-            ▯▯ Cartes debout
-          </Bouton>
-          <Bouton
-            actif={reglages.disposition === 'couchees'}
-            onClick={() => maj('disposition', 'couchees' as Disposition)}
-          >
-            ▭ Cartes couchées
-          </Bouton>
-        </div>
-
-        <div className="space-y-1">
-          <span className="text-sm font-medium">Texte sur la carte (facultatif)</span>
-          <textarea
-            value={reglages.message}
-            onChange={(e) => {
-              maj('message', e.target.value)
-              if (e.target.value.trim() && reglages.position === 'aucun') maj('position', 'bas')
-            }}
-            rows={2}
-            placeholder="Ex. : Meilleurs vœux 2027"
-            className="w-full border rounded-lg px-3 py-2"
-          />
-          <p className="text-xs text-encre/50">Laissez vide si le texte est déjà dans l’image. Retour à la ligne possible.</p>
-        </div>
-
-        {reglages.message.trim() && (
-          <div className="grid grid-cols-3 gap-2">
-            {(['haut', 'bas', 'aucun'] as PositionTexte[]).map((p) => (
-              <Bouton key={p} actif={reglages.position === p} onClick={() => maj('position', p)}>
-                {p === 'haut' ? 'En haut' : p === 'bas' ? 'En bas' : 'Masquer'}
-              </Bouton>
-            ))}
-          </div>
-        )}
-
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={reglages.signature} onChange={(e) => maj('signature', e.target.checked)} />
-          Signer « by Carpe Diem » en bas de la carte
-        </label>
-
-        {(reglages.signature || (reglages.message.trim() && reglages.position !== 'aucun')) && (
-          <div className="flex items-center gap-2 text-sm">
-            <span>Couleur du texte :</span>
-            {(
-              [
-                ['blanc', 'Blanc', 'bg-white border'],
-                ['dore', 'Doré', 'bg-[#D9B45A]'],
-                ['encre', 'Noir', 'bg-encre'],
-              ] as [Couleur, string, string][]
-            ).map(([c, nom, classe]) => (
-              <button
-                key={c}
-                onClick={() => maj('couleur', c)}
-                title={nom}
-                aria-label={nom}
-                className={`w-9 h-9 rounded-full ${classe} ${reglages.couleur === c ? 'ring-2 ring-offset-2 ring-havane' : ''}`}
-              />
-            ))}
-          </div>
-        )}
-
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={reglages.traits} onChange={(e) => maj('traits', e.target.checked)} />
-          Traits de coupe dans les marges
-        </label>
-      </section>
-
-      {/* Aperçu */}
-      <section className="space-y-2">
-        <h2 className="font-semibold text-havane">Aperçu de la feuille A4</h2>
-        <canvas ref={apercu} className="w-full max-w-sm mx-auto block bg-white shadow rounded" />
-      </section>
-
-      {/* 3. Envoi */}
-      <section className="bg-white rounded-2xl shadow-sm p-4 space-y-3">
-        <h2 className="font-semibold text-havane">3. Envoyer à la Sharp</h2>
-        <div className="space-y-1">
-          <span className="text-sm font-medium">Nom du fichier (pour le retrouver dans la Sharp)</span>
-          <input
-            value={nomFichier}
-            onChange={(e) => setNomFichier(e.target.value)}
-            placeholder="ex. sapin-dore"
-            className="w-full border rounded-lg px-3 py-2"
-          />
-        </div>
-
-        {erreur && <p className="text-sm text-corail">{erreur}</p>}
-        {travail && <p className="text-sm text-havane">{travail}</p>}
-
-        <button
-          onClick={telecharger}
-          disabled={!!travail}
-          className="w-full bg-havane text-white rounded-xl py-3 font-semibold disabled:opacity-50"
-        >
-          ① 💾 Enregistrer l’image sur le téléphone
-        </button>
-        <button onClick={partager} disabled={!!travail} className="w-full text-havane text-sm underline">
-          ou la partager (WhatsApp, mail…)
-        </button>
-        {pret && (
-          <p className="text-xs text-encre/60">
-            ✅ « {pret.nom} » prête ({Math.round(pret.blob.size / 1024)} Ko) — dans « Téléchargements ».
-          </p>
-        )}
-
-        <button
-          onClick={ouvrirSharp}
-          className="w-full bg-laiton text-white rounded-xl py-3 font-semibold"
-        >
-          ② 🖨️ Ouvrir la page de la Sharp
-        </button>
-        <p className="text-xs text-encre/60">
-          Le téléphone doit être sur le <b>Wi-Fi du tabac</b> (pas en 4G/5G).
-        </p>
-
-        <details className="text-sm bg-creme/60 rounded-xl p-3">
-          <summary className="font-medium cursor-pointer">Pas à pas pour imprimer sur le 300 g</summary>
-          <p className="mt-2 font-medium">Sur la page de la Sharp :</p>
-          <ol className="list-decimal ml-5 space-y-1">
-            <li>
-              Décochez <b>« Ajust. à page »</b> (sinon les cartes sont un peu réduites).
-            </li>
-            <li>
-              Cochez <b>« Fichier temp. »</b>.
-            </li>
-            <li>
-              <b>Parcourir</b> → Téléchargements → votre image.
-            </li>
-            <li>
-              <b>Imprimer</b>. Une première feuille sort sur du papier normal : elle sert d’épreuve.
-            </li>
-          </ol>
-          <p className="mt-2 font-medium">Puis sur l’écran de la Sharp :</p>
-          <ol className="list-decimal ml-5 space-y-1">
-            <li>Mettez les feuilles 300 g dans le plateau auxiliaire.</li>
-            <li>
-              <b>Archivage de documents → Dossier de fichiers temporaires</b> → votre fichier.
-            </li>
-            <li>
-              <b>Papier → Plateau d’alim. aux.</b>, type papier épais → <b>Imprimer</b>.
-            </li>
-          </ol>
-          <p className="mt-2 text-xs text-encre/60">
-            Ensuite, le fichier reste dans la Sharp : relancez-le directement depuis son écran.
-          </p>
-        </details>
-
-        <div className="text-xs text-encre/50">
-          Adresse de la Sharp : {sharp}{' '}
-          <button className="underline" onClick={() => setModifSharp(!modifSharp)}>
-            {modifSharp ? 'fermer' : 'modifier'}
-          </button>
-          {modifSharp && (
-            <input
-              value={sharp}
-              onChange={(e) => enregistrerSharp(e.target.value)}
-              className="mt-1 w-full border rounded-lg px-3 py-2 text-encre"
-              inputMode="decimal"
-            />
-          )}
-        </div>
-      </section>
+      )}
     </div>
   )
 }
 
-function ChoixVisuel({
-  titre,
-  visuel,
-  onChoix,
-}: {
-  titre: string
-  visuel: Visuel | null
-  onChoix: (f: File | undefined) => void
-}) {
+function LigneFile({ job, titre, onChange }: { job: ImpressionCarte; titre: string; onChange: () => void }) {
+  const ancienne = Date.now() - new Date(job.cree_le).getTime() > 90_000
+  async function annuler() {
+    await supabase.from('cartes_impressions').update({ statut: 'annulee' }).eq('id', job.id)
+    onChange()
+  }
+  async function relancer() {
+    await supabase.from('cartes_impressions').update({ statut: 'attente', erreur: null }).eq('id', job.id)
+    onChange()
+  }
   return (
-    <label className="flex items-center gap-3 border-2 border-dashed border-havane/30 rounded-xl p-3 cursor-pointer">
-      {visuel ? (
-        <img src={visuel.url} alt="" className="w-14 h-14 object-cover rounded-lg" />
-      ) : (
-        <span className="w-14 h-14 rounded-lg bg-creme flex items-center justify-center text-2xl">🖼️</span>
-      )}
+    <div className="flex items-center gap-2 text-sm">
       <span className="flex-1 min-w-0">
-        <span className="block text-sm font-medium">{titre}</span>
-        <span className="block text-xs text-encre/60 truncate">
-          {visuel ? `${visuel.nom} · ${visuel.img.naturalWidth} × ${visuel.img.naturalHeight}` : 'Toucher pour choisir une image'}
+        <span className="block truncate">
+          {titre} · {job.feuilles} feuille{job.feuilles > 1 ? 's' : ''}
+        </span>
+        <span className="block text-xs text-encre/60">
+          {job.statut === 'attente' && (ancienne ? '⏳ En attente… le PC du tabac est-il allumé ?' : '⏳ En attente du PC')}
+          {job.statut === 'en_cours' && '🖨️ Impression en cours'}
+          {job.statut === 'erreur' && `⚠️ ${job.erreur ?? 'Erreur'}`}
         </span>
       </span>
-      <input
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => {
-          onChoix(e.target.files?.[0])
-          e.target.value = ''
-        }}
-      />
-    </label>
+      {job.statut === 'erreur' && (
+        <button onClick={relancer} className="text-xs text-havane underline">
+          Relancer
+        </button>
+      )}
+      {job.statut !== 'en_cours' && (
+        <button onClick={annuler} className="text-xs text-corail underline">
+          Annuler
+        </button>
+      )}
+    </div>
   )
 }
 
-function Bouton({ actif, onClick, children }: { actif: boolean; onClick: () => void; children: React.ReactNode }) {
+function FicheCarte({ carte, onFermer, onChange }: { carte: CarteVoeux; onFermer: () => void; onChange: () => void }) {
+  const { profile, estPatron } = useAuth()
+  const apercu = useRef<HTMLCanvasElement>(null)
+  const [img, setImg] = useState<HTMLImageElement | null>(null)
+  const [feuilles, setFeuilles] = useState(1)
+  const [titre, setTitre] = useState(carte.titre)
+  const [message, setMessage] = useState<string | null>(null)
+  const [erreur, setErreur] = useState<string | null>(null)
+  const [occupe, setOccupe] = useState(false)
+
+  useEffect(() => {
+    telechargerCarte(carte.chemin)
+      .then(setImg)
+      .catch((e) => setErreur(e.message))
+  }, [carte.chemin])
+
+  useEffect(() => {
+    if (img && apercu.current) dessinerFeuille(apercu.current, img, 2.5)
+  }, [img])
+
+  const dpi = carte.largeur && carte.hauteur ? resolution(carte.largeur, carte.hauteur) : null
+  const proportions = carte.largeur && carte.hauteur ? Math.max(carte.largeur, carte.hauteur) / Math.min(carte.largeur, carte.hauteur) : 1.5
+
+  async function imprimer() {
+    if (!profile) return
+    setOccupe(true)
+    setErreur(null)
+    const { error } = await supabase
+      .from('cartes_impressions')
+      .insert({ carte_id: carte.id, feuilles, demande_par: profile.id })
+    setOccupe(false)
+    if (error) setErreur(error.message)
+    else {
+      setMessage(`✅ Envoyé au PC du tabac : ${feuilles} feuille${feuilles > 1 ? 's' : ''} (${feuilles * 2} cartes). Pensez au papier dans le plateau auxiliaire.`)
+      onChange()
+    }
+  }
+
+  async function planB() {
+    if (!img) return
+    setOccupe(true)
+    try {
+      const blob = await feuilleJpeg(img)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `${titre.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').toLowerCase() || 'carte'}-A4.jpg`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      window.open(SHARP, '_blank', 'noopener')
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : 'Préparation impossible')
+    } finally {
+      setOccupe(false)
+    }
+  }
+
+  async function renommer() {
+    const t = titre.trim()
+    if (!t || t === carte.titre) return
+    await supabase.from('cartes_voeux').update({ titre: t }).eq('id', carte.id)
+    onChange()
+  }
+
+  async function supprimer() {
+    if (!confirm(`Supprimer la carte « ${carte.titre} » ?`)) return
+    const { error } = await supabase.from('cartes_voeux').delete().eq('id', carte.id)
+    if (error) {
+      setErreur(error.message)
+      return
+    }
+    await supabase.storage.from(BUCKET_CARTES).remove([carte.chemin])
+    onChange()
+    onFermer()
+  }
+
+  const peutSupprimer = estPatron || carte.ajoute_par === profile?.id
+
   return (
-    <button
-      onClick={onClick}
-      className={`rounded-lg px-3 py-2 text-sm font-medium border ${
-        actif ? 'bg-havane text-white border-havane' : 'bg-white text-havane border-havane/30'
-      }`}
-    >
-      {children}
-    </button>
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center" onClick={onFermer}>
+      <div
+        className="bg-creme w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl p-4 space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-2">
+          <input
+            value={titre}
+            onChange={(e) => setTitre(e.target.value)}
+            onBlur={renommer}
+            className="flex-1 bg-transparent font-semibold text-havane text-lg border-b border-transparent focus:border-havane/40 outline-none"
+          />
+          <button onClick={onFermer} className="text-2xl leading-none text-encre/50 px-2" aria-label="Fermer">
+            ×
+          </button>
+        </div>
+
+        <canvas ref={apercu} className="w-full bg-white rounded shadow" />
+        {!img && !erreur && <p className="text-sm text-encre/60">Préparation de l’aperçu…</p>}
+        {dpi !== null && dpi < 200 && (
+          <p className="text-xs text-corail">⚠️ Image un peu petite ({dpi} dpi à l’impression) : risque de léger flou.</p>
+        )}
+        {Math.abs(proportions - 1.5) > 0.03 && (
+          <p className="text-xs text-encre/60">
+            L’image n’est pas exactement en 10 × 15 : les bords sont un peu rognés pour remplir la carte.
+          </p>
+        )}
+
+        <div className="flex items-center justify-between bg-white rounded-xl p-3">
+          <span className="text-sm font-medium">Nombre de feuilles</span>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setFeuilles((f) => Math.max(1, f - 1))}
+              className="w-10 h-10 rounded-full bg-creme text-xl font-semibold text-havane"
+            >
+              −
+            </button>
+            <span className="w-8 text-center text-lg font-semibold">{feuilles}</span>
+            <button
+              onClick={() => setFeuilles((f) => Math.min(50, f + 1))}
+              className="w-10 h-10 rounded-full bg-creme text-xl font-semibold text-havane"
+            >
+              +
+            </button>
+          </div>
+        </div>
+        <p className="text-xs text-encre/60 -mt-2 text-right">
+          = {feuilles * 2} cartes
+        </p>
+
+        {message && <p className="text-sm text-havane">{message}</p>}
+        {erreur && <p className="text-sm text-corail">{erreur}</p>}
+
+        <button
+          onClick={imprimer}
+          disabled={occupe}
+          className="w-full bg-havane text-white rounded-xl py-3 font-semibold disabled:opacity-50"
+        >
+          🖨️ Imprimer
+        </button>
+
+        <details className="text-sm">
+          <summary className="text-havane cursor-pointer">PC éteint ? Imprimer depuis ce téléphone</summary>
+          <p className="mt-2 text-xs text-encre/70">
+            Enregistre la feuille A4 sur le téléphone et ouvre la page de la Sharp (Wi-Fi du tabac). Là : décocher
+            « Ajust. à page », cocher « Fichier temp. », Parcourir → l’image, Imprimer. Puis sur l’écran de la Sharp :
+            Archivage de documents → Dossier de fichiers temporaires → Papier → Plateau aux. → Imprimer.
+          </p>
+          <button
+            onClick={planB}
+            disabled={!img || occupe}
+            className="mt-2 w-full border border-havane text-havane rounded-xl py-2 font-medium disabled:opacity-50"
+          >
+            Enregistrer la feuille + ouvrir la Sharp
+          </button>
+        </details>
+
+        {peutSupprimer && (
+          <button onClick={supprimer} className="w-full text-xs text-corail underline">
+            Supprimer cette carte
+          </button>
+        )}
+      </div>
+    </div>
   )
 }
