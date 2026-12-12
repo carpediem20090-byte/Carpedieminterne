@@ -14,6 +14,14 @@ export type CarteVoeux = {
   hauteur: number | null
   ajoute_par: string | null
   cree_le: string
+  dossier_id: string | null
+}
+
+export type DossierCartes = {
+  id: string
+  nom: string
+  icone: string
+  ordre: number
 }
 
 export type ImpressionCarte = {

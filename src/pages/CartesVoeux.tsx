@@ -9,10 +9,12 @@ import {
   resolution,
   telechargerCarte,
   type CarteVoeux,
+  type DossierCartes,
   type ImpressionCarte,
 } from '../lib/cartesVoeux'
 
 const SHARP = 'http://192.168.1.13/submit_print.html'
+const SANS = 'sans-dossier'
 
 function chargerDimensions(fichier: File): Promise<{ l: number; h: number }> {
   return new Promise((ok, ko) => {
@@ -33,18 +35,25 @@ function chargerDimensions(fichier: File): Promise<{ l: number; h: number }> {
 export default function CartesVoeux() {
   const { profile } = useAuth()
   const [cartes, setCartes] = useState<CarteVoeux[]>([])
+  const [dossiers, setDossiers] = useState<DossierCartes[]>([])
   const [vignettes, setVignettes] = useState<Record<string, string>>({})
   const [chargement, setChargement] = useState(true)
   const [envoi, setEnvoi] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [ouverte, setOuverte] = useState<CarteVoeux | null>(null)
   const [file, setFile] = useState<ImpressionCarte[]>([])
+  // null = liste des dossiers ; SANS = cartes sans dossier ; sinon id du dossier ouvert
+  const [vue, setVue] = useState<string | null>(null)
 
   async function charger() {
-    const { data, error } = await supabase.from('cartes_voeux').select('*').order('cree_le', { ascending: false })
+    const [{ data, error }, { data: ds }] = await Promise.all([
+      supabase.from('cartes_voeux').select('*').order('cree_le', { ascending: false }),
+      supabase.from('cartes_dossiers').select('*').order('ordre').order('nom'),
+    ])
     if (error) setErreur(error.message)
     const liste = (data as CarteVoeux[]) ?? []
     setCartes(liste)
+    setDossiers((ds as DossierCartes[]) ?? [])
     setChargement(false)
     if (liste.length) {
       const { data: urls } = await supabase.storage.from(BUCKET_CARTES).createSignedUrls(
@@ -78,6 +87,7 @@ export default function CartesVoeux() {
   async function ajouter(fichiers: FileList | null) {
     if (!fichiers?.length || !profile) return
     setErreur(null)
+    const dossier_id = vue && vue !== SANS ? vue : null
     const liste = Array.from(fichiers)
     for (let i = 0; i < liste.length; i++) {
       const f = liste[i]
@@ -93,7 +103,7 @@ export default function CartesVoeux() {
         const titre = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 80) || 'Carte'
         const { error: e2 } = await supabase
           .from('cartes_voeux')
-          .insert({ titre, chemin, largeur: dim.l, hauteur: dim.h, ajoute_par: profile.id })
+          .insert({ titre, chemin, largeur: dim.l, hauteur: dim.h, ajoute_par: profile.id, dossier_id })
         if (e2) throw new Error(e2.message)
       } catch (e) {
         setErreur(e instanceof Error ? e.message : 'Envoi impossible')
@@ -103,29 +113,91 @@ export default function CartesVoeux() {
     charger()
   }
 
+  async function nouveauDossier() {
+    const nom = prompt('Nom du nouveau dossier (ex. : Fête des mères)')?.trim()
+    if (!nom) return
+    const icone = prompt('Un emoji pour ce dossier ? (facultatif)', '📁')?.trim() || '📁'
+    const { data, error } = await supabase
+      .from('cartes_dossiers')
+      .insert({ nom: nom.slice(0, 40), icone: icone.slice(0, 8) })
+      .select('id')
+      .single()
+    if (error) setErreur(error.message.includes('duplicate') ? 'Ce dossier existe déjà.' : error.message)
+    else {
+      await charger()
+      if (data) setVue(data.id)
+    }
+  }
+
+  async function renommerDossier(d: DossierCartes) {
+    const nom = prompt('Nouveau nom du dossier', d.nom)?.trim()
+    if (!nom || nom === d.nom) return
+    const icone = prompt('Emoji du dossier', d.icone)?.trim() || d.icone
+    const { error } = await supabase.from('cartes_dossiers').update({ nom: nom.slice(0, 40), icone: icone.slice(0, 8) }).eq('id', d.id)
+    if (error) setErreur(error.message)
+    charger()
+  }
+
+  async function supprimerDossier(d: DossierCartes) {
+    const n = cartes.filter((c) => c.dossier_id === d.id).length
+    if (!confirm(n ? `Supprimer le dossier « ${d.nom} » ? Ses ${n} carte(s) seront gardées, rangées dans « Sans dossier ».` : `Supprimer le dossier « ${d.nom} » ?`)) return
+    const { error } = await supabase.from('cartes_dossiers').delete().eq('id', d.id)
+    if (error) setErreur(error.message)
+    setVue(null)
+    charger()
+  }
+
   const titreDe = (id: string) => cartes.find((c) => c.id === id)?.titre ?? 'Carte'
+  const sansDossier = cartes.filter((c) => !c.dossier_id || !dossiers.some((d) => d.id === c.dossier_id))
+  const dossierOuvert = vue && vue !== SANS ? dossiers.find((d) => d.id === vue) ?? null : null
+  const affichees = vue === SANS ? sansDossier : dossierOuvert ? cartes.filter((c) => c.dossier_id === dossierOuvert.id) : []
+
+  const boutonAjouter = (
+    <label className="shrink-0 text-sm font-medium text-white bg-havane rounded-lg px-3 py-2 cursor-pointer">
+      + Ajouter
+      <input
+        type="file"
+        accept="image/jpeg,image/png,image/webp"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          ajouter(e.target.files)
+          e.target.value = ''
+        }}
+      />
+    </label>
+  )
 
   return (
     <div className="space-y-5 pb-6">
-      <div className="flex items-start justify-between gap-3">
+      {vue === null ? (
         <div>
-          <h1 className="text-lg font-semibold text-havane">💌 Cartes de vœux</h1>
-          <p className="text-sm text-encre/60">Choisissez une carte, Imprimer : 2 cartes 10 × 15 sur un A4 cartonné.</p>
+          <h1 className="text-lg font-semibold text-havane">💌 Cartes</h1>
+          <p className="text-sm text-encre/60">Choisissez un dossier, puis une carte : 2 cartes 10 × 15 sur un A4 cartonné.</p>
         </div>
-        <label className="shrink-0 text-sm font-medium text-white bg-havane rounded-lg px-3 py-2 cursor-pointer">
-          + Ajouter
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            multiple
-            className="hidden"
-            onChange={(e) => {
-              ajouter(e.target.files)
-              e.target.value = ''
-            }}
-          />
-        </label>
-      </div>
+      ) : (
+        <div className="space-y-2">
+          <button onClick={() => setVue(null)} className="text-sm text-havane">
+            ← Tous les dossiers
+          </button>
+          <div className="flex items-center justify-between gap-3">
+            <h1 className="text-lg font-semibold text-havane truncate">
+              {dossierOuvert ? `${dossierOuvert.icone} ${dossierOuvert.nom}` : '📂 Sans dossier'}
+            </h1>
+            {boutonAjouter}
+          </div>
+          {dossierOuvert && (
+            <div className="flex gap-4 text-xs">
+              <button onClick={() => renommerDossier(dossierOuvert)} className="text-havane underline">
+                Renommer
+              </button>
+              <button onClick={() => supprimerDossier(dossierOuvert)} className="text-corail underline">
+                Supprimer le dossier
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {envoi && <p className="text-sm text-havane">{envoi}</p>}
       {erreur && <p className="text-sm text-corail">{erreur}</p>}
@@ -141,13 +213,62 @@ export default function CartesVoeux() {
 
       {chargement ? (
         <p className="text-sm text-encre/60">Chargement…</p>
-      ) : cartes.length === 0 ? (
+      ) : vue === null ? (
+        <div className="grid grid-cols-2 gap-3">
+          {dossiers.map((d) => {
+            const n = cartes.filter((c) => c.dossier_id === d.id).length
+            const premiere = cartes.find((c) => c.dossier_id === d.id)
+            return (
+              <button
+                key={d.id}
+                onClick={() => setVue(d.id)}
+                className="bg-white rounded-xl shadow-sm p-3 text-left flex items-center gap-3 active:scale-[0.98] transition"
+              >
+                {premiere && vignettes[premiere.id] ? (
+                  <img src={vignettes[premiere.id]} alt="" className="w-10 h-14 object-cover rounded" />
+                ) : (
+                  <span className="w-10 h-14 rounded bg-creme flex items-center justify-center text-2xl">{d.icone}</span>
+                )}
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium truncate">
+                    {premiere ? `${d.icone} ` : ''}
+                    {d.nom}
+                  </span>
+                  <span className="block text-xs text-encre/50">
+                    {n} carte{n > 1 ? 's' : ''}
+                  </span>
+                </span>
+              </button>
+            )
+          })}
+          {sansDossier.length > 0 && (
+            <button
+              onClick={() => setVue(SANS)}
+              className="bg-white rounded-xl shadow-sm p-3 text-left flex items-center gap-3"
+            >
+              <span className="w-10 h-14 rounded bg-creme flex items-center justify-center text-2xl">📂</span>
+              <span>
+                <span className="block text-sm font-medium">Sans dossier</span>
+                <span className="block text-xs text-encre/50">
+                  {sansDossier.length} carte{sansDossier.length > 1 ? 's' : ''} à ranger
+                </span>
+              </span>
+            </button>
+          )}
+          <button
+            onClick={nouveauDossier}
+            className="rounded-xl border-2 border-dashed border-havane/30 p-3 text-sm font-medium text-havane"
+          >
+            + Nouveau dossier
+          </button>
+        </div>
+      ) : affichees.length === 0 ? (
         <div className="bg-white rounded-2xl shadow-sm p-6 text-center text-sm text-encre/60">
-          Aucune carte pour l’instant. Touchez « + Ajouter » pour envoyer vos images (une image = une carte 10 × 15).
+          Aucune carte dans ce dossier. Touchez « + Ajouter » pour envoyer vos images (une image = une carte 10 × 15).
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3">
-          {cartes.map((c) => (
+          {affichees.map((c) => (
             <button
               key={c.id}
               onClick={() => setOuverte(c)}
@@ -174,6 +295,7 @@ export default function CartesVoeux() {
       {ouverte && (
         <FicheCarte
           carte={ouverte}
+          dossiers={dossiers}
           onFermer={() => setOuverte(null)}
           onChange={() => {
             charger()
@@ -221,12 +343,23 @@ function LigneFile({ job, titre, onChange }: { job: ImpressionCarte; titre: stri
   )
 }
 
-function FicheCarte({ carte, onFermer, onChange }: { carte: CarteVoeux; onFermer: () => void; onChange: () => void }) {
+function FicheCarte({
+  carte,
+  dossiers,
+  onFermer,
+  onChange,
+}: {
+  carte: CarteVoeux
+  dossiers: DossierCartes[]
+  onFermer: () => void
+  onChange: () => void
+}) {
   const { profile, estPatron } = useAuth()
   const apercu = useRef<HTMLCanvasElement>(null)
   const [img, setImg] = useState<HTMLImageElement | null>(null)
   const [feuilles, setFeuilles] = useState(1)
   const [titre, setTitre] = useState(carte.titre)
+  const [dossierId, setDossierId] = useState(carte.dossier_id ?? '')
   const [message, setMessage] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [occupe, setOccupe] = useState(false)
@@ -287,6 +420,13 @@ function FicheCarte({ carte, onFermer, onChange }: { carte: CarteVoeux; onFermer
     onChange()
   }
 
+  async function changerDossier(id: string) {
+    setDossierId(id)
+    const { error } = await supabase.from('cartes_voeux').update({ dossier_id: id || null }).eq('id', carte.id)
+    if (error) setErreur(error.message)
+    onChange()
+  }
+
   async function supprimer() {
     if (!confirm(`Supprimer la carte « ${carte.titre} » ?`)) return
     const { error } = await supabase.from('cartes_voeux').delete().eq('id', carte.id)
@@ -318,6 +458,22 @@ function FicheCarte({ carte, onFermer, onChange }: { carte: CarteVoeux; onFermer
             ×
           </button>
         </div>
+
+        <label className="flex items-center gap-2 text-sm">
+          <span className="text-encre/60">Dossier :</span>
+          <select
+            value={dossierId}
+            onChange={(e) => changerDossier(e.target.value)}
+            className="flex-1 border rounded-lg px-2 py-1 bg-white"
+          >
+            <option value="">— Sans dossier —</option>
+            {dossiers.map((d) => (
+              <option key={d.id} value={d.id}>
+                {d.icone} {d.nom}
+              </option>
+            ))}
+          </select>
+        </label>
 
         <canvas ref={apercu} className="w-full bg-white rounded shadow" />
         {!img && !erreur && <p className="text-sm text-encre/60">Préparation de l’aperçu…</p>}

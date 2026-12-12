@@ -17,7 +17,7 @@ export const OUTILS: Outil[] = [
   { to: '/colis', label: 'Colis clients (point relais)', court: 'Colis', icon: '📦' },
   { to: '/planning', label: 'Planning (absences, heures)', court: 'Planning', icon: '🗓️' },
   { to: '/marche', label: 'Marchés (ventes hors tabac)', court: 'Marchés', icon: '🧺' },
-  { to: '/cartes-voeux', label: 'Cartes de vœux', court: 'Cartes', icon: '💌', description: 'Choisir une carte et l’imprimer sur du cartonné' },
+  { to: '/cartes-voeux', label: 'Cartes (vœux, décès, anniversaire…)', court: 'Cartes', icon: '💌', description: 'Choisir une carte et l’imprimer sur du cartonné' },
   { to: '/etiquettes', label: 'Étiquettes prix', court: 'Étiquettes', icon: '🏷️', description: 'Scanner et imprimer les étiquettes' },
   { to: '/commandes', label: 'Commandes fournisseurs', court: 'Commandes', icon: '🚚' },
   { to: '/fournisseurs', label: 'Fournisseurs', court: 'Fournisseurs', icon: '🏭' },
