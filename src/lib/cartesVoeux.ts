@@ -26,7 +26,8 @@ export type DossierCartes = {
 
 export type ImpressionCarte = {
   id: string
-  carte_id: string
+  carte_id: string | null
+  cartes: string[] | null
   feuilles: number
   statut: 'attente' | 'en_cours' | 'imprimee' | 'erreur' | 'annulee'
   erreur: string | null
@@ -59,8 +60,16 @@ export function resolution(largeur: number, hauteur: number): number {
   return Math.round(Math.min(court / (CARTE.l / 25.4), long / (CARTE.h / 25.4)))
 }
 
-/** Dessine la feuille. `pxParMm` = PX_300DPI pour l'impression, plus petit pour un aperçu. */
-export function dessinerFeuille(canvas: HTMLCanvasElement, img: HTMLImageElement, pxParMm: number) {
+/**
+ * Dessine la feuille. `pxParMm` = PX_300DPI pour l'impression, plus petit pour un aperçu.
+ * `img` : une image (les 2 cartes identiques) ou [gauche, droite] (une place peut rester vide).
+ */
+export function dessinerFeuille(
+  canvas: HTMLCanvasElement,
+  img: HTMLImageElement | (HTMLImageElement | null)[],
+  pxParMm: number,
+) {
+  const imgs = Array.isArray(img) ? img : [img, img]
   canvas.width = Math.round(FEUILLE.l * pxParMm)
   canvas.height = Math.round(FEUILLE.h * pxParMm)
   const ctx = canvas.getContext('2d')!
@@ -70,15 +79,17 @@ export function dessinerFeuille(canvas: HTMLCanvasElement, img: HTMLImageElement
   const mm = (v: number) => v * pxParMm
 
   const cartes = emplacements()
-  for (const c of cartes) {
+  cartes.forEach((c, i) => {
+    const im = imgs[i]
+    if (!im) return
     ctx.save()
     ctx.beginPath()
     ctx.rect(mm(c.x), mm(c.y), mm(c.l), mm(c.h))
     ctx.clip()
-    dessinerImage(ctx, img, { x: mm(c.x), y: mm(c.y), l: mm(c.l), h: mm(c.h) })
+    dessinerImage(ctx, im, { x: mm(c.x), y: mm(c.y), l: mm(c.l), h: mm(c.h) })
     ctx.restore()
-  }
-  dessinerTraits(ctx, cartes, pxParMm)
+  })
+  dessinerTraits(ctx, cartes.filter((_, i) => imgs[i]), pxParMm)
 }
 
 /** Remplit la carte (rogne au centre si les proportions ne sont pas exactement 10 × 15), tourne si l'image est couchée. */
@@ -112,6 +123,7 @@ function dessinerTraits(ctx: CanvasRenderingContext2D, cartes: Rect[], pxParMm: 
       ctx.lineTo(mm(x), mm(c.y + c.h + ecart + long))
     }
   }
+  if (!cartes.length) return
   const gauche = cartes[0].x
   const droite = cartes[cartes.length - 1].x + CARTE.l
   for (const y of [cartes[0].y, cartes[0].y + CARTE.h]) {
@@ -123,7 +135,7 @@ function dessinerTraits(ctx: CanvasRenderingContext2D, cartes: Rect[], pxParMm: 
   ctx.stroke()
 }
 
-export async function feuilleJpeg(img: HTMLImageElement): Promise<Blob> {
+export async function feuilleJpeg(img: HTMLImageElement | (HTMLImageElement | null)[]): Promise<Blob> {
   const canvas = document.createElement('canvas')
   dessinerFeuille(canvas, img, PX_300DPI)
   const blob = await new Promise<Blob>((ok, ko) =>

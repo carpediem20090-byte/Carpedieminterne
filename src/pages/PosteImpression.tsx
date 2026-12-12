@@ -19,8 +19,9 @@ function lireActif() {
   }
 }
 
-/** Imprime N fois la feuille dans un cadre caché (A4 paysage, sans marge). */
-function imprimerFeuilles(url: string, feuilles: number): Promise<void> {
+/** Imprime les feuilles (une image par page) dans un cadre caché (A4 paysage, sans marge). */
+function imprimerFeuilles(urls: string[]): Promise<void> {
+  const feuilles = urls.length
   return new Promise((ok, ko) => {
     const cadre = document.createElement('iframe')
     cadre.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden'
@@ -31,7 +32,7 @@ function imprimerFeuilles(url: string, feuilles: number): Promise<void> {
       ko(new Error('Cadre d’impression impossible'))
       return
     }
-    const pages = Array.from({ length: feuilles }, (_, i) =>
+    const pages = urls.map((url, i) =>
       `<img src="${url}" style="display:block;width:297mm;height:210mm;${i < feuilles - 1 ? 'break-after:page;' : ''}">`,
     ).join('')
     doc.open()
@@ -83,27 +84,46 @@ export default function PosteImpression() {
       .select('id')
     if (!pris?.length) return true
 
-    const { data: carte } = await supabase.from('cartes_voeux').select('titre, chemin').eq('id', job.carte_id).single()
-    const nom = carte?.titre ?? 'Carte'
-    setEnCours(`${nom} · ${job.feuilles} feuille${job.feuilles > 1 ? 's' : ''}`)
+    const ids = job.cartes?.length ? job.cartes : job.carte_id ? [job.carte_id] : []
+    const { data: infos } = await supabase.from('cartes_voeux').select('id, titre, chemin').in('id', [...new Set(ids)])
+    const parId = new Map((infos ?? []).map((c) => [c.id as string, c as { id: string; titre: string; chemin: string }]))
+    const multiple = !!job.cartes?.length
+    const nbFeuilles = multiple ? Math.ceil(ids.length / 2) : job.feuilles
+    const nom = multiple ? `Sélection de ${ids.length} cartes` : parId.get(ids[0])?.titre ?? 'Carte'
+    const libelle = `${nom} — ${nbFeuilles} feuille${nbFeuilles > 1 ? 's' : ''}`
+    setEnCours(libelle)
+    const urls: string[] = []
     try {
-      if (!carte) throw new Error('Carte supprimée')
-      const img = await telechargerCarte(carte.chemin)
-      const blob = await feuilleJpeg(img)
-      const url = URL.createObjectURL(blob)
-      await imprimerFeuilles(url, job.feuilles)
-      setTimeout(() => URL.revokeObjectURL(url), 90_000)
+      // Images téléchargées une seule fois chacune.
+      const images = new Map<string, HTMLImageElement>()
+      for (const id of new Set(ids)) {
+        const c = parId.get(id)
+        if (!c) throw new Error('Une des cartes a été supprimée')
+        images.set(id, await telechargerCarte(c.chemin))
+      }
+      if (multiple) {
+        for (let i = 0; i < ids.length; i += 2) {
+          const blob = await feuilleJpeg([images.get(ids[i])!, ids[i + 1] ? images.get(ids[i + 1])! : null])
+          urls.push(URL.createObjectURL(blob))
+        }
+      } else {
+        const url = URL.createObjectURL(await feuilleJpeg(images.get(ids[0])!))
+        for (let i = 0; i < job.feuilles; i++) urls.push(url)
+      }
+      await imprimerFeuilles(urls)
       await supabase
         .from('cartes_impressions')
         .update({ statut: 'imprimee', imprimee_le: new Date().toISOString() })
         .eq('id', job.id)
-      noter(`✅ ${nom} — ${job.feuilles} feuille${job.feuilles > 1 ? 's' : ''}`)
+      noter(`✅ ${libelle}`)
     } catch (e) {
       const msg = e instanceof Error ? e.message : 'Erreur'
       await supabase.from('cartes_impressions').update({ statut: 'erreur', erreur: msg }).eq('id', job.id)
       noter(`⚠️ ${nom} — ${msg}`)
     } finally {
       setEnCours(null)
+      const uniques = [...new Set(urls)]
+      setTimeout(() => uniques.forEach((u) => URL.revokeObjectURL(u)), 90_000)
     }
     return true
   }
@@ -142,8 +162,14 @@ export default function PosteImpression() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'cartes_impressions' }, () => verifier())
       .subscribe()
     const t = setInterval(verifier, 10_000)
+    // Recharge la page toutes les 6 h (quand rien n'imprime) pour prendre les nouvelles versions de l'appli.
+    const ouvertLe = Date.now()
+    const maj = setInterval(() => {
+      if (!occupe.current && Date.now() - ouvertLe > 6 * 3600_000) location.reload()
+    }, 60_000)
     return () => {
       clearInterval(t)
+      clearInterval(maj)
       supabase.removeChannel(canal)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

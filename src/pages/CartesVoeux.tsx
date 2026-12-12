@@ -44,6 +44,10 @@ export default function CartesVoeux() {
   const [file, setFile] = useState<ImpressionCarte[]>([])
   // null = liste des dossiers ; SANS = cartes sans dossier ; sinon id du dossier ouvert
   const [vue, setVue] = useState<string | null>(null)
+  // Sélection de plusieurs cartes différentes : id → nombre de cartes à imprimer (ordre d'ajout gardé)
+  const [modeSelection, setModeSelection] = useState(false)
+  const [selection, setSelection] = useState<{ id: string; n: number }[]>([])
+  const [panier, setPanier] = useState(false)
 
   async function charger() {
     const [{ data, error }, { data: ds }] = await Promise.all([
@@ -147,7 +151,16 @@ export default function CartesVoeux() {
     charger()
   }
 
-  const titreDe = (id: string) => cartes.find((c) => c.id === id)?.titre ?? 'Carte'
+  const titreDe = (j: ImpressionCarte) =>
+    j.cartes?.length
+      ? `Sélection de ${j.cartes.length} cartes`
+      : cartes.find((c) => c.id === j.carte_id)?.titre ?? 'Carte'
+
+  function basculer(c: CarteVoeux) {
+    setSelection((sel) => (sel.some((x) => x.id === c.id) ? sel.filter((x) => x.id !== c.id) : [...sel, { id: c.id, n: 2 }]))
+  }
+  const totalCartes = selection.reduce((t, x) => t + x.n, 0)
+  const totalFeuilles = Math.ceil(totalCartes / 2)
   const sansDossier = cartes.filter((c) => !c.dossier_id || !dossiers.some((d) => d.id === c.dossier_id))
   const dossierOuvert = vue && vue !== SANS ? dossiers.find((d) => d.id === vue) ?? null : null
   const affichees = vue === SANS ? sansDossier : dossierOuvert ? cartes.filter((c) => c.dossier_id === dossierOuvert.id) : []
@@ -186,6 +199,14 @@ export default function CartesVoeux() {
             </h1>
             {boutonAjouter}
           </div>
+          <button
+            onClick={() => setModeSelection(!modeSelection)}
+            className={`text-sm font-medium rounded-lg px-3 py-1.5 border ${
+              modeSelection ? 'bg-laiton text-white border-laiton' : 'text-havane border-havane/30 bg-white'
+            }`}
+          >
+            {modeSelection ? '✓ Sélection en cours — toucher les cartes' : '☑️ Sélectionner plusieurs cartes'}
+          </button>
           {dossierOuvert && (
             <div className="flex gap-4 text-xs">
               <button onClick={() => renommerDossier(dossierOuvert)} className="text-havane underline">
@@ -206,7 +227,7 @@ export default function CartesVoeux() {
         <section className="bg-white rounded-2xl shadow-sm p-3 space-y-2">
           <h2 className="text-sm font-semibold text-havane">File d’impression</h2>
           {file.map((j) => (
-            <LigneFile key={j.id} job={j} titre={titreDe(j.carte_id)} onChange={chargerFile} />
+            <LigneFile key={j.id} job={j} titre={titreDe(j)} onChange={chargerFile} />
           ))}
         </section>
       )}
@@ -268,12 +289,21 @@ export default function CartesVoeux() {
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3">
-          {affichees.map((c) => (
+          {affichees.map((c) => {
+            const choisie = selection.find((x) => x.id === c.id)
+            return (
             <button
               key={c.id}
-              onClick={() => setOuverte(c)}
-              className="bg-white rounded-xl shadow-sm p-2 text-left active:scale-[0.98] transition"
+              onClick={() => (modeSelection ? basculer(c) : setOuverte(c))}
+              className={`relative bg-white rounded-xl shadow-sm p-2 text-left active:scale-[0.98] transition ${
+                choisie ? 'ring-4 ring-laiton' : ''
+              }`}
             >
+              {choisie && (
+                <span className="absolute top-3 right-3 z-10 bg-laiton text-white text-xs font-bold rounded-full px-2 py-1">
+                  ✓ {choisie.n}
+                </span>
+              )}
               <div className="aspect-[2/3] rounded-lg overflow-hidden bg-creme">
                 {vignettes[c.id] && (
                   <img src={vignettes[c.id]} alt="" loading="lazy" className="w-full h-full object-cover" />
@@ -281,8 +311,43 @@ export default function CartesVoeux() {
               </div>
               <p className="mt-1 text-xs font-medium truncate">{c.titre}</p>
             </button>
-          ))}
+            )
+          })}
         </div>
+      )}
+
+      {selection.length > 0 && (
+        <div
+          className="fixed inset-x-0 z-40 px-4"
+          style={{ bottom: 'calc(4.5rem + env(safe-area-inset-bottom))' }}
+        >
+          <button
+            onClick={() => setPanier(true)}
+            className="max-w-2xl mx-auto w-full flex items-center justify-between bg-havane text-white rounded-2xl shadow-lg px-4 py-3"
+          >
+            <span className="text-sm">
+              {selection.length} modèle{selection.length > 1 ? 's' : ''} · {totalCartes} cartes · {totalFeuilles} feuille
+              {totalFeuilles > 1 ? 's' : ''}
+            </span>
+            <span className="font-semibold">Imprimer →</span>
+          </button>
+        </div>
+      )}
+
+      {panier && (
+        <PanierSelection
+          selection={selection}
+          cartes={cartes}
+          vignettes={vignettes}
+          setSelection={setSelection}
+          onFermer={() => setPanier(false)}
+          onImprime={() => {
+            setSelection([])
+            setModeSelection(false)
+            setPanier(false)
+            chargerFile()
+          }}
+        />
       )}
 
       <p className="text-xs text-encre/50 text-center">
@@ -307,6 +372,111 @@ export default function CartesVoeux() {
   )
 }
 
+function PanierSelection({
+  selection,
+  cartes,
+  vignettes,
+  setSelection,
+  onFermer,
+  onImprime,
+}: {
+  selection: { id: string; n: number }[]
+  cartes: CarteVoeux[]
+  vignettes: Record<string, string>
+  setSelection: (f: (s: { id: string; n: number }[]) => { id: string; n: number }[]) => void
+  onFermer: () => void
+  onImprime: () => void
+}) {
+  const { profile } = useAuth()
+  const [erreur, setErreur] = useState<string | null>(null)
+  const [occupe, setOccupe] = useState(false)
+  const total = selection.reduce((t, x) => t + x.n, 0)
+  const feuilles = Math.ceil(total / 2)
+
+  const changer = (id: string, delta: number) =>
+    setSelection((sel) => sel.map((x) => (x.id === id ? { ...x, n: Math.max(1, Math.min(50, x.n + delta)) } : x)))
+  const retirer = (id: string) => setSelection((sel) => sel.filter((x) => x.id !== id))
+
+  async function imprimer() {
+    if (!profile || !total) return
+    if (total > 100) {
+      setErreur('100 cartes maximum par envoi.')
+      return
+    }
+    setOccupe(true)
+    setErreur(null)
+    // Cartes du même modèle à la suite : A A A B → feuilles [A A] [A B]
+    const liste = selection.flatMap((x) => Array.from({ length: x.n }, () => x.id))
+    const { error } = await supabase
+      .from('cartes_impressions')
+      .insert({ cartes: liste, feuilles, demande_par: profile.id })
+    setOccupe(false)
+    if (error) setErreur(error.message)
+    else onImprime()
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center" onClick={onFermer}>
+      <div
+        className="bg-creme w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl p-4 space-y-3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold text-havane text-lg">Ma sélection</h2>
+          <button onClick={onFermer} className="text-2xl leading-none text-encre/50 px-2" aria-label="Fermer">
+            ×
+          </button>
+        </div>
+        <p className="text-xs text-encre/60">Nombre de cartes par modèle. Deux modèles différents peuvent partager une feuille.</p>
+
+        {selection.map((x) => {
+          const c = cartes.find((k) => k.id === x.id)
+          return (
+            <div key={x.id} className="flex items-center gap-3 bg-white rounded-xl p-2">
+              {vignettes[x.id] ? (
+                <img src={vignettes[x.id]} alt="" className="w-10 h-14 object-cover rounded" />
+              ) : (
+                <span className="w-10 h-14 rounded bg-creme" />
+              )}
+              <span className="flex-1 min-w-0 text-sm truncate">{c?.titre ?? 'Carte'}</span>
+              <button onClick={() => changer(x.id, -1)} className="w-9 h-9 rounded-full bg-creme text-lg font-semibold text-havane">
+                −
+              </button>
+              <span className="w-6 text-center font-semibold">{x.n}</span>
+              <button onClick={() => changer(x.id, 1)} className="w-9 h-9 rounded-full bg-creme text-lg font-semibold text-havane">
+                +
+              </button>
+              <button onClick={() => retirer(x.id)} className="text-corail text-lg px-1" aria-label="Retirer">
+                ×
+              </button>
+            </div>
+          )
+        })}
+
+        <div className="bg-white rounded-xl p-3 text-sm">
+          <b>{total} cartes</b> → <b>{feuilles} feuille{feuilles > 1 ? 's' : ''}</b> A4 cartonnée{feuilles > 1 ? 's' : ''}
+          {total % 2 === 1 && (
+            <p className="text-xs text-corail mt-1">Nombre impair : une place restera vide sur la dernière feuille.</p>
+          )}
+        </div>
+
+        {erreur && <p className="text-sm text-corail">{erreur}</p>}
+
+        <button
+          onClick={imprimer}
+          disabled={occupe || !total}
+          className="w-full bg-havane text-white rounded-xl py-3 font-semibold disabled:opacity-50"
+        >
+          🖨️ Imprimer {feuilles} feuille{feuilles > 1 ? 's' : ''}
+        </button>
+        <button onClick={() => setSelection(() => [])} className="w-full text-xs text-corail underline">
+          Vider la sélection
+        </button>
+      </div>
+    </div>
+  )
+}
+
 function LigneFile({ job, titre, onChange }: { job: ImpressionCarte; titre: string; onChange: () => void }) {
   const ancienne = Date.now() - new Date(job.cree_le).getTime() > 90_000
   async function annuler() {
@@ -321,7 +491,8 @@ function LigneFile({ job, titre, onChange }: { job: ImpressionCarte; titre: stri
     <div className="flex items-center gap-2 text-sm">
       <span className="flex-1 min-w-0">
         <span className="block truncate">
-          {titre} · {job.feuilles} feuille{job.feuilles > 1 ? 's' : ''}
+          {titre} · {job.cartes?.length ? Math.ceil(job.cartes.length / 2) : job.feuilles} feuille
+          {(job.cartes?.length ? Math.ceil(job.cartes.length / 2) : job.feuilles) > 1 ? 's' : ''}
         </span>
         <span className="block text-xs text-encre/60">
           {job.statut === 'attente' && (ancienne ? '⏳ En attente… le PC du tabac est-il allumé ?' : '⏳ En attente du PC')}
