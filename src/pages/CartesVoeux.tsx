@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import GenerateurCarte from '../components/GenerateurCarte'
+import { EditeurTexte, exporterCarte, reglagesParDefaut, type ReglagesTexte } from '../components/EditeurTexteCarte'
 import {
   BUCKET_CARTES,
   dessinerFeuille,
@@ -543,6 +544,7 @@ function FicheCarte({
   const [feuilles, setFeuilles] = useState(1)
   const [titre, setTitre] = useState(carte.titre)
   const [dossierId, setDossierId] = useState(carte.dossier_id ?? '')
+  const [edition, setEdition] = useState<{ fond: HTMLImageElement; r: ReglagesTexte } | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [occupe, setOccupe] = useState(false)
@@ -603,6 +605,46 @@ function FicheCarte({
     onChange()
   }
 
+  async function ouvrirEdition() {
+    setOccupe(true)
+    setErreur(null)
+    try {
+      const fond = carte.fond_chemin ? await telechargerCarte(carte.fond_chemin) : img ?? (await telechargerCarte(carte.chemin))
+      setEdition({ fond, r: carte.reglages ?? { ...reglagesParDefaut(''), signature: 'aucune' } })
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : 'Image introuvable')
+    } finally {
+      setOccupe(false)
+    }
+  }
+
+  async function enregistrerTexte() {
+    if (!edition) return
+    setOccupe(true)
+    setErreur(null)
+    try {
+      const { blob, w, h } = await exporterCarte(edition.fond, edition.r)
+      const chemin = `${crypto.randomUUID()}.jpg`
+      const { error: e1 } = await supabase.storage.from(BUCKET_CARTES).upload(chemin, blob, { contentType: 'image/jpeg' })
+      if (e1) throw new Error(e1.message)
+      const fond_chemin = carte.fond_chemin ?? carte.chemin // l'image importée devient le fond sans texte
+      const { error: e2 } = await supabase
+        .from('cartes_voeux')
+        .update({ chemin, fond_chemin, reglages: edition.r, largeur: w, hauteur: h })
+        .eq('id', carte.id)
+      if (e2) throw new Error(e2.message)
+      if (carte.fond_chemin && carte.chemin !== carte.fond_chemin) {
+        await supabase.storage.from(BUCKET_CARTES).remove([carte.chemin])
+      }
+      onChange()
+      onFermer()
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : 'Enregistrement impossible')
+    } finally {
+      setOccupe(false)
+    }
+  }
+
   async function changerDossier(id: string) {
     setDossierId(id)
     const { error } = await supabase.from('cartes_voeux').update({ dossier_id: id || null }).eq('id', carte.id)
@@ -617,7 +659,9 @@ function FicheCarte({
       setErreur(error.message)
       return
     }
-    await supabase.storage.from(BUCKET_CARTES).remove([carte.chemin])
+    await supabase.storage
+      .from(BUCKET_CARTES)
+      .remove([carte.chemin, ...(carte.fond_chemin && carte.fond_chemin !== carte.chemin ? [carte.fond_chemin] : [])])
     onChange()
     onFermer()
   }
@@ -630,6 +674,26 @@ function FicheCarte({
         className="bg-creme w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl p-4 space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
+        {edition ? (
+          <>
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold text-havane text-lg">✏️ Texte de la carte</h2>
+              <button onClick={() => setEdition(null)} className="text-sm text-havane underline">
+                Retour
+              </button>
+            </div>
+            <EditeurTexte img={edition.fond} reglages={edition.r} onChange={(r) => setEdition({ ...edition, r })} />
+            {erreur && <p className="text-sm text-corail">{erreur}</p>}
+            <button
+              onClick={enregistrerTexte}
+              disabled={occupe}
+              className="w-full bg-laiton text-white rounded-xl py-3 font-semibold disabled:opacity-50"
+            >
+              {occupe ? 'Enregistrement…' : '💾 Enregistrer le texte'}
+            </button>
+          </>
+        ) : (
+        <>
         <div className="flex items-center gap-2">
           <input
             value={titre}
@@ -702,6 +766,14 @@ function FicheCarte({
           🖨️ Imprimer
         </button>
 
+        <button
+          onClick={ouvrirEdition}
+          disabled={occupe}
+          className="w-full border border-havane text-havane rounded-xl py-2 font-medium disabled:opacity-50"
+        >
+          ✏️ {carte.reglages ? 'Modifier le texte' : 'Ajouter / modifier un texte'}
+        </button>
+
         <details className="text-sm">
           <summary className="text-havane cursor-pointer">PC éteint ? Imprimer depuis ce téléphone</summary>
           <p className="mt-2 text-xs text-encre/70">
@@ -722,6 +794,8 @@ function FicheCarte({
           <button onClick={supprimer} className="w-full text-xs text-corail underline">
             Supprimer cette carte
           </button>
+        )}
+        </>
         )}
       </div>
     </div>

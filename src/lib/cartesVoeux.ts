@@ -15,6 +15,8 @@ export type CarteVoeux = {
   ajoute_par: string | null
   cree_le: string
   dossier_id: string | null
+  fond_chemin: string | null
+  reglages: import('../components/EditeurTexteCarte').ReglagesTexte | null
 }
 
 export type DossierCartes = {
