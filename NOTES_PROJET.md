@@ -60,6 +60,14 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
 
 - **Scan pour imprimer (26 nov. 2026)** : bouton « 📷 Scanner les articles à étiqueter » (même scanner que le Panier cave, réglage du nombre d'étiquettes sans sortir, saisie n°/nom). Chaque scan coche l'article (+1 étiquette s'il l'est déjà). À la fermeture, filtre « Cochés ». Douchette sur ordinateur : biper dans le champ de recherche (code + Entrée) coche l'article. Codes inconnus listés avec bouton « Créer la fiche » (code prérempli).
 
+## Cartes de vœux (12 déc. 2026)
+
+- Page `/cartes-voeux` (menu « Plus » → « 💌 Cartes de vœux »). Code : `src/pages/CartesVoeux.tsx` + dessin `src/lib/cartesVoeux.ts`. Rien en base : tout se passe sur le téléphone.
+- On choisit un visuel (fait avec ChatGPT, ou deux visuels différents) → **2 cartes 10 × 15 cm collées sur un A4** (debout côte à côte, ou couchées l'une sous l'autre), image en mode « remplir », tournée toute seule si son sens ne suit pas la carte, 2 mm de fond perdu à l'extérieur, traits de coupe dans les marges. Texte facultatif (haut/bas, blanc/doré/noir) et signature « by Carpe Diem ».
+- Export **JPEG 300 dpi** (2480 × 3508, densité écrite dans l'en-tête JFIF) : la Sharp imprime les JPG depuis sa page web, alors que le PDF y demande le kit PostScript.
+- Imprimante : **Sharp BP-55C26**, adresse `192.168.1.13` (modifiable sur la page, gardée sur le téléphone). Depuis un téléphone on ne peut pas choisir le plateau auxiliaire (300 g) : méthode trouvée le 12 déc. = page web de la Sharp `http://192.168.1.13/submit_print.html` (« Opérations sur doc. → Soumettre le travail d'impression »), cocher **« Fichier temp. »** → une épreuve sort du bac normal et le fichier reste dans la Sharp → sur l'écran de la Sharp : Archivage de documents → Dossier de fichiers temporaires → Papier → Plateau d'alim. aux. → Imprimer. Le bouton « Ouvrir la page de la Sharp » ouvre directement cette page (Wi-Fi du tabac obligatoire).
+- À faire : vérifier sur l'épreuve que les cartes mesurent bien 10 × 15 (« Ajust. à page » décoché) ; tester un envoi automatique depuis l'appli (bloqué ou non par le navigateur : appli en https, Sharp en http sur le réseau local) ; génération d'images gratuite possible avec Cloudflare Workers AI (FLUX), non faite.
+
 ## Panier cave (16 nov. 2026, en production)
 
 - Page `/panier` (menu « Plus » → « 🛒 Panier cave »). Code : `src/pages/PanierCave.tsx`. Onglets **Panier** et **Historique**.

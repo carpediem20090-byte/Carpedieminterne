@@ -17,6 +17,7 @@ export const OUTILS: Outil[] = [
   { to: '/colis', label: 'Colis clients (point relais)', court: 'Colis', icon: '📦' },
   { to: '/planning', label: 'Planning (absences, heures)', court: 'Planning', icon: '🗓️' },
   { to: '/marche', label: 'Marchés (ventes hors tabac)', court: 'Marchés', icon: '🧺' },
+  { to: '/cartes-voeux', label: 'Cartes de vœux (mise en page + Sharp)', court: 'Cartes', icon: '💌', description: '2 cartes 10 × 15 sur un A4, envoi à la Sharp' },
   { to: '/etiquettes', label: 'Étiquettes prix', court: 'Étiquettes', icon: '🏷️', description: 'Scanner et imprimer les étiquettes' },
   { to: '/commandes', label: 'Commandes fournisseurs', court: 'Commandes', icon: '🚚' },
   { to: '/fournisseurs', label: 'Fournisseurs', court: 'Fournisseurs', icon: '🏭' },

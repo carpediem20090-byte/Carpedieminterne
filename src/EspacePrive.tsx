@@ -29,6 +29,7 @@ import Messages from './pages/Messages'
 import ActusClients from './pages/ActusClients'
 import MarchePage from './pages/Marche'
 import Impressions from './pages/Impressions'
+import CartesVoeux from './pages/CartesVoeux'
 
 function RoutePatron({ children }: { children: ReactNode }) {
   const { estPatron } = useAuth()
@@ -91,6 +92,7 @@ export default function PrivateArea() {
         <Route path="/actus-clients" element={<ActusClients />} />
         <Route path="/marche" element={<MarchePage />} />
         <Route path="/impressions" element={<Impressions />} />
+        <Route path="/cartes-voeux" element={<CartesVoeux />} />
         <Route path="/plus" element={<Plus />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
