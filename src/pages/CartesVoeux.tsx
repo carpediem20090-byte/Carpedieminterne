@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
+import GenerateurCarte from '../components/GenerateurCarte'
 import {
   BUCKET_CARTES,
   dessinerFeuille,
@@ -48,6 +49,7 @@ export default function CartesVoeux() {
   const [modeSelection, setModeSelection] = useState(false)
   const [selection, setSelection] = useState<{ id: string; n: number }[]>([])
   const [panier, setPanier] = useState(false)
+  const [generateur, setGenerateur] = useState(false)
 
   async function charger() {
     const [{ data, error }, { data: ds }] = await Promise.all([
@@ -200,6 +202,12 @@ export default function CartesVoeux() {
             {boutonAjouter}
           </div>
           <button
+            onClick={() => setGenerateur(true)}
+            className="w-full text-sm font-semibold rounded-lg px-3 py-2 bg-laiton text-white"
+          >
+            ✨ Créer une carte avec l’IA
+          </button>
+          <button
             onClick={() => setModeSelection(!modeSelection)}
             className={`text-sm font-medium rounded-lg px-3 py-1.5 border ${
               modeSelection ? 'bg-laiton text-white border-laiton' : 'text-havane border-havane/30 bg-white'
@@ -332,6 +340,10 @@ export default function CartesVoeux() {
             <span className="font-semibold">Imprimer →</span>
           </button>
         </div>
+      )}
+
+      {generateur && (
+        <GenerateurCarte dossier={dossierOuvert} onFermer={() => setGenerateur(false)} onAjoute={charger} />
       )}
 
       {panier && (
