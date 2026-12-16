@@ -12,7 +12,8 @@ export type LigneInv = {
   compte: boolean           // présent dans le listing d'inventaire
 }
 export type Totaux = { articles: number | null; refs: number | null; pv: number | null; pa: number | null }
-export type Suivi = Record<string, { etat?: 'ok' | 'oubli' | 'famille'; note?: string; par?: string }>
+// etat 'hors' = écart réel mais pas une perte d'inventaire (ex. gros cigares passés à l'unité, IQOS vus avec le commercial)
+export type Suivi = Record<string, { etat?: 'ok' | 'oubli' | 'famille' | 'hors'; note?: string; par?: string }>
 
 const sa = (s: string) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
 
@@ -162,13 +163,16 @@ export function analyser(lignes: LigneInv[], suivi: Suivi, avant: Totaux) {
   const mortes = lignes.filter(l => (l.stock_valo ?? 0) === 0 && (!l.compte || (l.reel ?? 0) === 0) && (l.theorique ?? 0) === 0)
 
   const somme = (ls: LigneEcart[], f: (l: LigneEcart) => number | null) => ls.reduce((s, l) => s + (f(l) ?? 0), 0)
-  const plus = ecarts.filter(e => e.ecart > 0), moins = ecarts.filter(e => e.ecart < 0)
+  const hors = ecarts.filter(e => suivi[e.code]?.etat === 'hors')
+  const comptes = ecarts.filter(e => suivi[e.code]?.etat !== 'hors')
+  const plus = comptes.filter(e => e.ecart > 0), moins = comptes.filter(e => e.ecart < 0)
   const sorties = lignes.filter(l => suivi[l.code]?.etat === 'famille')
   const totaux = {
     qte_plus: somme(plus, e => e.ecart), qte_moins: somme(moins, e => e.ecart),
     val_plus: somme(plus, e => e.valeur), val_moins: somme(moins, e => e.valeur),
-    pa_ecarts: somme(ecarts, e => e.valeur_pa), ecarts_sans_pa: ecarts.filter(e => e.pa_ht === null).length,
-    sans_prix: ecarts.filter(e => e.prix_v === null).length,
+    pa_ecarts: somme(comptes, e => e.valeur_pa), ecarts_sans_pa: comptes.filter(e => e.pa_ht === null).length,
+    sans_prix: comptes.filter(e => e.prix_v === null).length,
+    hors_qte: somme(hors, e => e.ecart), hors_val: somme(hors, e => e.valeur), hors_pa: somme(hors, e => e.valeur_pa),
   }
   // Comme Bimedia : un produit AVEC prix d'achat est valorisé au PA HT (« Total PAHT »),
   // un produit SANS prix d'achat au prix de vente TTC (« Total PVTTC »).
@@ -203,5 +207,5 @@ export function analyser(lignes: LigneInv[], suivi: Suivi, avant: Totaux) {
   // produits rangés dans cette famille pendant l'inventaire (absents de la valo d'avant, présents au listing)
   const arrivees = aValo ? lignes.filter(l => l.stock_valo === null && l.compte) : []
   if (paGlobal) avantCalc.pa = avant.pa
-  return { ecarts, pasComptes, mortes, totaux, sorties, sortie, arrivees, paGlobal, avantLu: avant, avant: avantCalc, attendu: apresCalc, pvTotalApres }
+  return { ecarts, hors, pasComptes, mortes, totaux, sorties, sortie, arrivees, paGlobal, avantLu: avant, avant: avantCalc, attendu: apresCalc, pvTotalApres }
 }

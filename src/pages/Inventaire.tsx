@@ -127,6 +127,7 @@ async function exporterEcarts(invs: Inv[]) {
       'Surplus PV TTC': a.totaux.val_plus, 'Manquants PV TTC': a.totaux.val_moins, 'Net PV TTC': Math.round((a.totaux.val_plus + a.totaux.val_moins) * 100) / 100,
       'Net PA HT (produits avec prix d’achat)': Math.round(a.totaux.pa_ecarts * 100) / 100,
       'Écarts sans prix d’achat (lignes)': a.totaux.ecarts_sans_pa,
+      'Hors perte (articles)': a.totaux.hors_qte, 'Hors perte PV TTC': Math.round(a.totaux.hors_val * 100) / 100, 'Hors perte PA HT': Math.round(a.totaux.hors_pa * 100) / 100,
       'Rangés depuis une autre famille (articles)': a.arrivees.reduce((s, l) => s + (l.theorique ?? 0), 0),
       'Sortis vers une autre famille (articles)': a.sortie.articles,
       'Valo avant PV TTC': i.avant_pv, 'Valo avant PA HT': i.avant_pa, 'Valo après PV TTC': i.apres_pv, 'Valo après PA HT': i.apres_pa,
@@ -137,7 +138,7 @@ async function exporterEcarts(invs: Inv[]) {
         Famille: i.famille, Date: i.date_inventaire, Code: e.code, Produit: e.designation,
         Théorique: e.theorique ?? 0, Compté: e.reel, Écart: e.ecart,
         'Prix vente TTC': e.prix_v, 'Valeur PV TTC': e.valeur, 'Prix achat HT': e.pa_ht, 'Valeur PA HT': e.valeur_pa,
-        'Vérifié': s?.etat === 'ok' ? 'oui' : '', Explication: s?.note || '',
+        'Vérifié': s?.etat === 'ok' || s?.etat === 'hors' ? 'oui' : '', 'Hors perte': s?.etat === 'hors' ? 'oui' : '', Explication: s?.note || '',
       })
     }
   }
@@ -246,7 +247,7 @@ function Detail({ inv, retour, maj, supprime }: { inv: Inv; retour: () => void; 
     const { error } = await supabase.from('inventaires').update({ ...patch, modifie_le: new Date().toISOString() }).eq('id', inv.id)
     if (error) { setErr(error.message); maj(inv) }
   }
-  function marquer(code: string, etat: 'ok' | 'oubli' | 'famille' | null, note?: string) {
+  function marquer(code: string, etat: 'ok' | 'oubli' | 'famille' | 'hors' | null, note?: string) {
     const suivi = { ...inv.suivi }
     if (etat === null && note === undefined) delete suivi[code]
     else suivi[code] = { ...suivi[code], ...(etat !== null ? { etat } : {}), ...(note !== undefined ? { note } : {}), par: profile?.full_name?.split(' ')[0] }
@@ -254,8 +255,9 @@ function Detail({ inv, retour, maj, supprime }: { inv: Inv; retour: () => void; 
   }
 
   const net = a.totaux.val_plus + a.totaux.val_moins
-  const alertes = a.ecarts.filter(e => e.alertes.length)
-  const autres = a.ecarts.filter(e => !e.alertes.length)
+  const estHors = (e: LigneEcart) => inv.suivi[e.code]?.etat === 'hors'
+  const alertes = a.ecarts.filter(e => e.alertes.length && !estHors(e))
+  const autres = a.ecarts.filter(e => !e.alertes.length && !estHors(e))
 
   return (
     <div className="space-y-4">
@@ -304,6 +306,12 @@ function Detail({ inv, retour, maj, supprime }: { inv: Inv; retour: () => void; 
         </Section>
       )}
 
+      {a.hors.length > 0 && (
+        <Section titre={`🚫 Hors perte · ${signe(a.totaux.hors_qte)} art. · ${eurS(a.totaux.hors_val)}${a.totaux.hors_pa ? ' · PA ' + eurS(a.totaux.hors_pa) : ''}`} n={a.hors.length}>
+          {a.hors.map(e => <LigneEcartCarte key={e.code} e={e} suivi={inv.suivi[e.code]} marquer={marquer} />)}
+        </Section>
+      )}
+
       {a.mortes.length > 0 && <p className="text-sm text-encre/60 bg-white rounded-xl p-3 shadow-sm">🗑️ {a.mortes.length} références à zéro dans cette famille : elles sont dans l'onglet « Réfs à supprimer ».</p>}
 
       <Notes inv={inv} enregistrer={enregistrer} />
@@ -327,9 +335,9 @@ function Section({ titre, n, children, ferme, basculer }: { titre: string; n: nu
   )
 }
 
-function LigneEcartCarte({ e, suivi, marquer }: { e: LigneEcart; suivi?: Suivi[string]; marquer: (code: string, etat: 'ok' | null, note?: string) => void }) {
+function LigneEcartCarte({ e, suivi, marquer }: { e: LigneEcart; suivi?: Suivi[string]; marquer: (code: string, etat: 'ok' | 'hors' | null, note?: string) => void }) {
   const [note, setNote] = useState(suivi?.note || '')
-  const vu = suivi?.etat === 'ok'
+  const vu = suivi?.etat === 'ok' || suivi?.etat === 'hors'
   return (
     <div className={`p-3 space-y-1.5 ${vu ? 'opacity-60' : ''}`}>
       <div className="flex justify-between gap-2">
@@ -348,6 +356,7 @@ function LigneEcartCarte({ e, suivi, marquer }: { e: LigneEcart; suivi?: Suivi[s
       <div className="flex gap-2 items-center">
         <input value={note} onChange={ev => setNote(ev.target.value)} onBlur={() => note !== (suivi?.note || '') && marquer(e.code, null, note)} placeholder="Explication (facture, inversion…)" className="flex-1 rounded-md border border-gray-200 px-2 py-1 text-xs" style={{ fontSize: 14 }} />
         <button onClick={() => marquer(e.code, vu ? null : 'ok', note)} className={`rounded-md px-2.5 py-1 text-xs font-medium border ${vu ? 'bg-green-700 text-white border-green-700' : 'border-gray-300'}`}>{vu ? '✓ Vu' : 'Vu'}</button>
+        <button onClick={() => marquer(e.code, suivi?.etat === 'hors' ? null : 'hors', note)} className={`rounded-md px-2 py-1 text-xs border ${suivi?.etat === 'hors' ? 'bg-encre text-white border-encre' : 'border-gray-300 text-encre/60'}`} title="Écart réel mais pas une perte d'inventaire">Hors perte</button>
       </div>
       {suivi?.par && <div className="text-xs text-encre/40">vu par {suivi.par}</div>}
     </div>
