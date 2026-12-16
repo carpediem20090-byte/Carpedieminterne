@@ -173,6 +173,10 @@ export function analyser(lignes: LigneInv[], suivi: Suivi, avant: Totaux) {
   // Comme Bimedia : un produit AVEC prix d'achat est valorisé au PA HT (« Total PAHT »),
   // un produit SANS prix d'achat au prix de vente TTC (« Total PVTTC »).
   const r2 = (x: number) => Math.round(x * 100) / 100
+  // Famille dont tous les produits ont un prix d'achat dans la caisse (valo : Total PVTTC = 0) mais que l'appli
+  // ne connaît pas ligne par ligne (produits absents de la liste produits, ex. BLU) : tout est « avec prix d'achat »,
+  // le total au prix d'achat ne peut pas être recalculé → on garde les totaux de la caisse.
+  const paGlobal = avant.pv === 0 && (avant.pa ?? 0) > 0 && !lignes.some(l => l.pa_ht != null)
   const valoriser = (stock: (l: LigneInv) => number): Totaux => {
     let articles = 0, refs = 0, pv = 0, pa = 0
     for (const l of lignes) {
@@ -180,9 +184,9 @@ export function analyser(lignes: LigneInv[], suivi: Suivi, avant: Totaux) {
       const q = stock(l); refs++
       if (!q) continue
       articles += q
-      if (l.pa_ht != null) pa += q * l.pa_ht; else pv += q * (l.prix_v ?? 0)
+      if (l.pa_ht != null) pa += q * l.pa_ht; else if (!paGlobal) pv += q * (l.prix_v ?? 0)
     }
-    return { articles, refs, pv: r2(pv), pa: r2(pa) }
+    return { articles, refs, pv: r2(pv), pa: paGlobal ? null : r2(pa) }
   }
   const aValo = lignes.some(l => l.stock_valo !== null)
   const avantCalc: Totaux = aValo ? valoriser(l => l.stock_valo ?? 0) : { articles: null, refs: null, pv: null, pa: null }
@@ -196,5 +200,8 @@ export function analyser(lignes: LigneInv[], suivi: Suivi, avant: Totaux) {
   }
   // valeur totale « tout au prix de vente » (utile pour la comptable avec les coefs)
   const pvTotalApres = r2(lignes.reduce((s, l) => s + (suivi[l.code]?.etat === 'famille' ? 0 : (l.compte ? (l.reel ?? 0) : (l.stock_valo ?? 0))) * (l.prix_v ?? 0), 0))
-  return { ecarts, pasComptes, mortes, totaux, sorties, sortie, avantLu: avant, avant: avantCalc, attendu: apresCalc, pvTotalApres }
+  // produits rangés dans cette famille pendant l'inventaire (absents de la valo d'avant, présents au listing)
+  const arrivees = aValo ? lignes.filter(l => l.stock_valo === null && l.compte) : []
+  if (paGlobal) avantCalc.pa = avant.pa
+  return { ecarts, pasComptes, mortes, totaux, sorties, sortie, arrivees, paGlobal, avantLu: avant, avant: avantCalc, attendu: apresCalc, pvTotalApres }
 }

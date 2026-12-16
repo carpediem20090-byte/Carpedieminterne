@@ -81,7 +81,9 @@ function CarteInv({ inv, ouvrir }: { inv: Inv; ouvrir: () => void }) {
   const net = a.totaux.val_plus + a.totaux.val_moins
   const reste = aVerifier(inv, a)
   const s = apresSaisi(inv)
-  const ok = s.pv !== null && egal(s.pv, a.attendu.pv) && egal(s.pa, a.attendu.pa)
+  const ok = a.paGlobal
+    ? egal(s.articles, a.attendu.articles) && egal(s.refs, a.attendu.refs)
+    : s.pv !== null && egal(s.pv, a.attendu.pv) && egal(s.pa, a.attendu.pa)
   return (
     <button onClick={ouvrir} className="w-full text-left bg-white rounded-xl shadow-sm p-4 space-y-1">
       <div className="flex justify-between gap-2">
@@ -356,7 +358,9 @@ function Controle({ inv, a, enregistrer }: { inv: Inv; a: ReturnType<typeof anal
           {' '}Pistes : un produit changé de famille (à marquer dans « pas comptés »), un prix modifié pendant l'inventaire, une vente entre la valo et le comptage.
         </p>
       )}
-      {!avantOk && <p className="text-xs text-encre/50">La valo d'avant annonce {eur(a.avantLu.pv!)} / {eur(a.avantLu.pa ?? 0)} mais ses lignes donnent {eur(a.avant.pv!)} / {eur(a.avant.pa!)} : certains prix d'achat ne sont pas connus de l'appli (réimportez la liste produits).</p>}
+      {a.paGlobal && <p className="text-xs text-encre/60 bg-gray-50 rounded-md p-2">Dans cette famille, tous les produits ont un prix d'achat dans la caisse, mais l'appli ne les connaît pas ligne par ligne : le total au prix d'achat est celui de la caisse ({a.avantLu.pa != null ? eur(a.avantLu.pa) : '—'} avant{inv.apres_pa != null ? ', ' + eur(inv.apres_pa) + ' après' : ''}). Le contrôle porte sur le nombre d'articles et de références.</p>}
+      {a.arrivees.length > 0 && <p className="text-xs text-encre/60">Rangés dans cette famille pendant l'inventaire (pas des écarts) : {a.arrivees.length} réf., {a.arrivees.reduce((s, l) => s + (l.theorique ?? 0), 0)} articles — {a.arrivees.map(l => l.designation).join(', ')}.</p>}
+      {!a.paGlobal && !avantOk && <p className="text-xs text-encre/50">La valo d'avant annonce {eur(a.avantLu.pv!)} / {eur(a.avantLu.pa ?? 0)} mais ses lignes donnent {eur(a.avant.pv!)} / {eur(a.avant.pa!)} : certains prix d'achat ne sont pas connus de l'appli (réimportez la liste produits).</p>}
       {a.sortie.refs > 0 && <p className="text-xs text-encre/60">Sortis vers une autre famille : {a.sorties.map(l => l.designation).join(', ')} ({a.sortie.articles} articles).</p>}
       <p className="text-xs text-encre/60">Valeur totale après inventaire, tout au prix de vente : <b>{eur(a.pvTotalApres)}</b></p>
     </div>
