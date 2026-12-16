@@ -103,14 +103,48 @@ function CarteInv({ inv, ouvrir }: { inv: Inv; ouvrir: () => void }) {
 }
 
 function Recap({ invs }: { invs: Inv[] }) {
-  if (invs.length < 2) return null
+  if (!invs.length) return null
   let plus = 0, moins = 0
   for (const i of invs) { const a = analyser(i.lignes, i.suivi, avantLu(i)); plus += a.totaux.val_plus; moins += a.totaux.val_moins }
   return (
-    <div className="rounded-xl bg-laiton/10 p-3 text-sm">
-      <b>Toutes familles ({invs.length})</b> : surplus {eurS(plus)} · manquants {eurS(moins)} · net <b>{eurS(plus + moins)}</b> (prix de vente)
+    <div className="rounded-xl bg-laiton/10 p-3 text-sm space-y-2">
+      <div><b>Toutes familles ({invs.length})</b> : surplus {eurS(plus)} · manquants {eurS(moins)} · net <b>{eurS(plus + moins)}</b> (prix de vente)</div>
+      <button onClick={() => exporterEcarts(invs)} className="w-full rounded-lg border border-havane text-havane bg-white py-2 font-medium">📥 Exporter tous les écarts (Excel)</button>
     </div>
   )
+}
+
+// Fichier Excel : un onglet récap par famille + un onglet avec chaque ligne d'écart (pour la comptable)
+async function exporterEcarts(invs: Inv[]) {
+  const XLSX = await import('xlsx')
+  const recap: Record<string, unknown>[] = [], detail: Record<string, unknown>[] = []
+  for (const i of [...invs].sort((a, b) => a.famille.localeCompare(b.famille, 'fr'))) {
+    const a = analyser(i.lignes, i.suivi, avantLu(i))
+    const qPlus = a.totaux.qte_plus, qMoins = a.totaux.qte_moins
+    recap.push({
+      Famille: i.famille, Date: i.date_inventaire,
+      'Articles en plus': qPlus, 'Articles en moins': qMoins, 'Écart net (articles)': qPlus + qMoins,
+      'Surplus PV TTC': a.totaux.val_plus, 'Manquants PV TTC': a.totaux.val_moins, 'Net PV TTC': Math.round((a.totaux.val_plus + a.totaux.val_moins) * 100) / 100,
+      'Net PA HT (produits avec prix d’achat)': Math.round(a.totaux.pa_ecarts * 100) / 100,
+      'Écarts sans prix d’achat (lignes)': a.totaux.ecarts_sans_pa,
+      'Rangés depuis une autre famille (articles)': a.arrivees.reduce((s, l) => s + (l.theorique ?? 0), 0),
+      'Sortis vers une autre famille (articles)': a.sortie.articles,
+      'Valo avant PV TTC': i.avant_pv, 'Valo avant PA HT': i.avant_pa, 'Valo après PV TTC': i.apres_pv, 'Valo après PA HT': i.apres_pa,
+    })
+    for (const e of a.ecarts) {
+      const s = i.suivi[e.code]
+      detail.push({
+        Famille: i.famille, Date: i.date_inventaire, Code: e.code, Produit: e.designation,
+        Théorique: e.theorique ?? 0, Compté: e.reel, Écart: e.ecart,
+        'Prix vente TTC': e.prix_v, 'Valeur PV TTC': e.valeur, 'Prix achat HT': e.pa_ht, 'Valeur PA HT': e.valeur_pa,
+        'Vérifié': s?.etat === 'ok' ? 'oui' : '', Explication: s?.note || '',
+      })
+    }
+  }
+  const wb = XLSX.utils.book_new()
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(recap), 'Récap par famille')
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(detail), 'Détail des écarts')
+  XLSX.writeFile(wb, `Ecarts_inventaire_${new Date().toISOString().slice(0, 10)}.xlsx`)
 }
 
 /* ---------- Création ---------- */
