@@ -255,11 +255,12 @@ export function EditeurTexte({
 
   return (
     <div className="space-y-4">
-      <div>
+      {/* Aperçu collé en haut de l'écran : il reste visible pendant qu'on descend dans les réglages. */}
+      <div className="sticky -top-4 z-20 -mx-4 px-4 pt-3 pb-2 bg-creme/95 backdrop-blur border-b border-havane/10">
         <canvas
           ref={apercu}
-          className="w-3/4 mx-auto block rounded-lg shadow cursor-move"
-          style={{ touchAction: 'none' }}
+          className="mx-auto block rounded-lg shadow cursor-move"
+          style={{ touchAction: 'none', height: '38vh', width: 'auto', aspectRatio: '2 / 3' }}
           onPointerDown={(e) => {
             glisse.current = true
             e.currentTarget.setPointerCapture(e.pointerId)
@@ -269,9 +270,6 @@ export function EditeurTexte({
           onPointerUp={() => (glisse.current = false)}
           onPointerCancel={() => (glisse.current = false)}
         />
-        <p className="text-xs text-encre/50 text-center mt-1">
-          👆 Glissez le texte ou la signature avec le doigt (l’élément le plus proche suit)
-        </p>
         <div className="flex justify-center gap-2 mt-2">
           <button onClick={() => setCible('texte')} className={puce(cible === 'texte')}>
             Texte
@@ -280,6 +278,12 @@ export function EditeurTexte({
             By Carpe Diem
           </button>
         </div>
+      </div>
+
+      <div>
+        <p className="text-xs text-encre/50 text-center">
+          👆 Glissez le texte ou la signature sur l’aperçu (l’élément le plus proche suit)
+        </p>
         <div className="flex justify-center gap-3 mt-1">
           {(
             [
