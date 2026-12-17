@@ -1,6 +1,7 @@
 // @ts-nocheck
 // Moteur de dessin des étiquettes (50 × 40 mm) — même rendu à l'écran (SVG) et dans le PDF (jsPDF).
 // Coordonnées en millimètres, origine en haut à gauche. Tailles de police en points.
+import QRCode from 'qrcode'
 
 export type Article = {
   id?: string
@@ -33,6 +34,9 @@ export const LOGO_URL = '/etiquettes/logo.jpg'
 export const RAYON_ENFANTS = 'Enfants'
 /* modèle coloré : toujours pour le rayon Enfants ; pour les autres articles (hors cigares) si l'option est activée */
 let articlesColores = false
+/* QR code à droite du code-barres (même code Bimedia) : bien plus facile à lire au téléphone en cave. */
+let avecQR = false
+export function setAvecQR(v: boolean) { avecQR = !!v }
 export function setArticlesColores(v: boolean) { articlesColores = !!v }
 export function estEnfant(a: Article) { return a.rayon === RAYON_ENFANTS || (articlesColores && !estCigare(a)) }
 /* couleurs vives du rayon enfants : une par article (stable), décalée à l'impression si deux voisines se suivent */
@@ -156,9 +160,20 @@ function pastille(g, txt) { const fs = fit(txt, 'PopB', 7.2, 22, 4.5); const pw 
 function prix(g, a, gauche) { const p = (Number(a.prix) || 0).toFixed(2).replace('.', ',') + ' €'; g.text(p, W - 2.2, 14.1, 'PopB', fit(p, 'PopB', 12, W - 2.2 - gauche, 8), DARK, 'right') }
 function codebarre(g, a) {
   let code = String(a.code || ''); if (code.length === 12) code = '0' + code
-  const m = 0.29, bw = 95 * m, bx = (W - bw) / 2 + 0.9, top = 28.6
+  const qr = avecQR && ean13ok(code)
+  const m = 0.29, bw = 95 * m, bx = qr ? 4.6 : (W - bw) / 2 + 0.9, top = 28.6
   g.rect(bx - 2.8, top, bw + 4, 10.6, '#ffffff', 0.8)
   if (!ean13ok(code)) { g.text('Code-barres invalide', W / 2, top + 5.5, 'PopB', 7, '#a0451c', 'center'); return top }
+  if (qr) {
+    const q = QRCode.create(code, { errorCorrectionLevel: 'M' }), n = q.modules.size, cote = 10.2, mq = cote / n
+    const qx = W - 2.2 - cote, qy = top - 0.1
+    g.rect(qx - 1.2, qy - 1.2, cote + 2.4, cote + 2.4, '#ffffff', 0.8)
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      if (!q.modules.get(x, y)) continue
+      let x2 = x; while (x2 + 1 < n && q.modules.get(x2 + 1, y)) x2++
+      g.rect(qx + x * mq, qy + y * mq, (x2 - x + 1) * mq + 0.01, mq + 0.01, '#000000'); x = x2
+    }
+  }
   const bits = eanBits(code), bt = top + 0.45, bh = 7.0
   const garde = i => i < 3 || (i >= 45 && i < 50) || i >= 92
   for (let i = 0; i < 95; i++) { if (bits[i] !== '1') continue; const gd = garde(i); let j = i; while (j + 1 < 95 && bits[j + 1] === '1' && garde(j + 1) === gd) j++; g.rect(bx + i * m, bt, (j - i + 1) * m, bh + (gd ? 1.3 : 0), '#000000'); i = j }

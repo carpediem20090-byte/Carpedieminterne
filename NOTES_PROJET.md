@@ -346,3 +346,13 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
 - `shop_recent_clients` (appli cigares) renvoie maintenant **tous les clients** (comptes admin exclus, 500 max) : les derniers venus en premier, puis ceux jamais venus. Champs `nb_visites` et `cree_le` ajoutés. Le relais n'a pas changé (action `recents`).
 - Page Clients : titre « Tous nos clients (N) · derniers venus en premier ». Chaque ligne indique « pas encore venu en caisse » ou « N visites ».
 - Champ de recherche (page Clients et choix du client dans le Panier cave) : **clavier normal** (n'était plus numérique seul), libellé « Son nom, son code (4 chiffres) ou les 4 derniers chiffres de son téléphone ». La recherche par nom existait déjà côté serveur (nom partiel, sans accents ni majuscules) ; testée : « dion », « pascal dio », « francois ».
+
+## Scan en cave plus rapide + piste QR sur les étiquettes (17 déc. 2026)
+- Scanner (PanierCave.tsx, utilisé aussi par Étiquettes/Garage) : Android = détecteur natif ; iPhone = ZXing-C++ en WebAssembly
+  (paquets barcode-detector + zxing-wasm, fichier .wasm servi par l'appli, pas de CDN) ; ancienne lib zxing JS en dernier recours.
+  On ne lit que la bande autour du cadre doré (1 image sur 5 en entier). Boucle toutes les 40 ms. Lit aussi les QR.
+  Bouton 🔍 ×2 si le téléphone accepte le zoom (Android surtout). Conseil affiché : 15–20 cm, reculer si flou.
+- Test sur images simulées : le code-barres des étiquettes (barres de 0,29 mm, hauteur 7 mm) ne passe presque plus dès que
+  l'étiquette est penchée de plus de ~10° ; un QR de 10 mm du même code passe ~5 fois plus souvent (50/60 contre 4/60).
+- dessin.ts : option setAvecQR(true) = code-barres décalé à gauche + QR 10,2 mm à droite (même code Bimedia).
+  PAS ENCORE ACTIVÉE (false par défaut) : en attente de l'accord du patron + test d'une planche (douchette caisse inchangée : elle garde le code-barres).

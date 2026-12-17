@@ -375,12 +375,42 @@ export function ChampQte({ valeur, onChange, grand }: { valeur: number; onChange
 }
 
 /* ---------- Scanner (appareil photo) ----------
-   1. Détecteur intégré au téléphone (BarcodeDetector, Android/Chrome) : le plus rapide et le plus fiable.
-   2. Sinon (iPhone…) : librairie zxing en mode « essayer plus fort ».
-   Caméra arrière en haute définition, mise au point continue, lampe si disponible (cave sombre). */
-type Detecteur = { detect: (v: HTMLVideoElement) => Promise<{ rawValue: string; format?: string }[]> }
+   1. Détecteur intégré au téléphone (BarcodeDetector, Android/Chrome) : le plus rapide.
+   2. Sinon (iPhone) : ZXing-C++ compilé en WebAssembly (même moteur que les applis natives), servi par l'appli.
+   3. En dernier recours : l'ancienne librairie zxing en JavaScript.
+   On ne lit que la bande autour du cadre doré (image plus petite = lecture plus rapide et plus sûre),
+   avec de temps en temps l'image entière au cas où le code est hors du cadre.
+   Lit aussi les QR codes (étiquettes futures). Zoom ×2 quand le téléphone le permet : on tient le téléphone
+   plus loin, là où la mise au point se fait (les iPhone récents ne font pas le net de près). */
+type Detecteur = { detect: (v: CanvasImageSource) => Promise<{ rawValue: string; format?: string }[]> }
 // Tous les types de codes-barres courants : les anciennes étiquettes du magasin ne sont pas forcément en EAN.
-const FORMATS_NATIFS = ['ean_13', 'upc_a', 'ean_8', 'upc_e', 'code_128', 'code_39', 'code_93', 'itf', 'codabar']
+const FORMATS_NATIFS = ['ean_13', 'upc_a', 'ean_8', 'upc_e', 'code_128', 'code_39', 'code_93', 'itf', 'codabar', 'qr_code']
+async function creerDetecteur(): Promise<Detecteur> {
+  const BD = (window as unknown as { BarcodeDetector?: { new (o: { formats: string[] }): Detecteur; getSupportedFormats: () => Promise<string[]> } }).BarcodeDetector
+  if (BD) {
+    const formats = (await BD.getSupportedFormats().catch(() => [] as string[])).filter(f => FORMATS_NATIFS.includes(f))
+    if (formats.includes('ean_13')) return new BD({ formats })
+  }
+  const [{ BarcodeDetector, prepareZXingModule }, { default: wasm }] = await Promise.all([
+    import('barcode-detector/ponyfill'), import('zxing-wasm/reader/zxing_reader.wasm?url')])
+  await prepareZXingModule({ overrides: { locateFile: (chemin: string, prefixe: string) => chemin.endsWith('.wasm') ? wasm : prefixe + chemin }, fireImmediately: true })
+  return new BarcodeDetector({ formats: FORMATS_NATIFS as never }) as unknown as Detecteur
+}
+/* Recopie dans `cv` la partie de la vidéo autour du cadre doré (vidéo affichée en « object-cover »). */
+function bandeDuCadre(v: HTMLVideoElement, cv: HTMLCanvasElement, entiere: boolean) {
+  const vw = v.videoWidth, vh = v.videoHeight, cw = v.clientWidth, ch = v.clientHeight
+  let sx = 0, sy = 0, sw = vw, sh = vh
+  if (!entiere && cw && ch) {
+    const k = Math.max(cw / vw, ch / vh), ox = (cw - vw * k) / 2, oy = (ch - vh * k) / 2
+    const x0 = 8, x1 = cw - 8, y0 = ch / 2 - 130, y1 = ch / 2 + 130 // cadre (160 px) + marge
+    sx = Math.max(0, (x0 - ox) / k); sy = Math.max(0, (y0 - oy) / k)
+    sw = Math.min(vw, (x1 - ox) / k) - sx; sh = Math.min(vh, (y1 - oy) / k) - sy
+  }
+  const r = Math.min(1, 1280 / sw)
+  cv.width = Math.round(sw * r); cv.height = Math.round(sh * r)
+  cv.getContext('2d', { willReadFrequently: true })!.drawImage(v, sx, sy, sw, sh, 0, 0, cv.width, cv.height)
+  return cv
+}
 export function Scanner({ fermer, onCode, message, courant, onQte, resume, chercher, etiquettes, garage }: {
   fermer: () => void; onCode: (c: string, format?: string) => boolean; message: { texte: string; ok: boolean } | null
   courant: { produit?: Produit; qte: number } | null; onQte: (q: number) => void; resume: { articles: number; total: number }
@@ -397,6 +427,8 @@ export function Scanner({ fermer, onCode, message, courant, onQte, resume, cherc
   const [piste, setPiste] = useState<MediaStreamTrack | null>(null)
   const [lampe, setLampe] = useState(false)
   const [lampeDispo, setLampeDispo] = useState(false)
+  const [zoom, setZoom] = useState(false)
+  const [zoomDispo, setZoomDispo] = useState(false)
   const dernier = useRef<{ code: string; t: number }>({ code: '', t: 0 })
   const cb = useRef(onCode); cb.current = onCode
 
@@ -424,20 +456,25 @@ export function Scanner({ fermer, onCode, message, courant, onQte, resume, cherc
           t.applyConstraints({ advanced: [{ focusMode: 'continuous' } as MediaTrackConstraintSet] }).catch(() => { /* rien */ })
         const v = video.current!; v.srcObject = flux; await v.play().catch(() => { /* rien */ })
 
-        const BD = (window as unknown as { BarcodeDetector?: { new (o: { formats: string[] }): Detecteur; getSupportedFormats: () => Promise<string[]> } }).BarcodeDetector
-        const formats = BD ? (await BD.getSupportedFormats().catch(() => [] as string[])).filter(f => FORMATS_NATIFS.includes(f)) : []
-        if (BD && formats.includes('ean_13')) {
-          const det = new BD({ formats })
+        if (cap.zoom && typeof cap.zoom === 'object' && Number((cap.zoom as { max?: number }).max) >= 2) setZoomDispo(true)
+
+        try {
+          const det = await creerDetecteur()
+          if (fini) return
+          const cv = document.createElement('canvas'); let n = 0
           const boucle = async () => {
             if (fini) return
-            try { if (v.readyState >= 2) for (const r of await det.detect(v)) lu(r.rawValue, (r as { format?: string }).format) } catch { /* rien */ }
-            minuterie = window.setTimeout(boucle, 80)
+            try {
+              if (v.readyState >= 2 && v.videoWidth) for (const r of await det.detect(bandeDuCadre(v, cv, ++n % 5 === 0))) lu(r.rawValue, r.format)
+            } catch { /* rien */ }
+            minuterie = window.setTimeout(boucle, 40)
           }
           boucle()
-        } else {
+        } catch {
+          // dernier recours : ancienne librairie JavaScript
           const [{ BrowserMultiFormatReader }, { DecodeHintType, BarcodeFormat }] = await Promise.all([import('@zxing/browser'), import('@zxing/library')])
           const hints = new Map()
-          hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.UPC_A, BarcodeFormat.EAN_8, BarcodeFormat.UPC_E, BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.CODE_93, BarcodeFormat.ITF, BarcodeFormat.CODABAR])
+          hints.set(DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.UPC_A, BarcodeFormat.EAN_8, BarcodeFormat.UPC_E, BarcodeFormat.CODE_128, BarcodeFormat.CODE_39, BarcodeFormat.CODE_93, BarcodeFormat.ITF, BarcodeFormat.CODABAR, BarcodeFormat.QR_CODE])
           hints.set(DecodeHintType.TRY_HARDER, true)
           const lecteur = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 60, delayBetweenScanSuccess: 300 })
           const c = await lecteur.decodeFromStream(flux, v, res => { if (res) lu(res.getText(), BarcodeFormat[res.getBarcodeFormat()]) })
@@ -456,6 +493,12 @@ export function Scanner({ fermer, onCode, message, courant, onQte, resume, cherc
     piste.applyConstraints({ advanced: [{ torch: n } as MediaTrackConstraintSet] }).then(() => setLampe(n)).catch(() => setLampeDispo(false))
   }
 
+  function basculerZoom() {
+    if (!piste) return
+    const n = !zoom
+    piste.applyConstraints({ advanced: [{ zoom: n ? 2 : 1 } as MediaTrackConstraintSet] }).then(() => setZoom(n)).catch(() => setZoomDispo(false))
+  }
+
   return (
     <div className="fixed inset-0 z-50 bg-black flex flex-col">
       <div className="relative flex-1 overflow-hidden">
@@ -464,6 +507,11 @@ export function Scanner({ fermer, onCode, message, courant, onQte, resume, cherc
         {lampeDispo && (
           <button onClick={basculerLampe} className={`absolute top-4 right-4 rounded-full px-4 py-2 text-sm font-semibold ${lampe ? 'bg-laiton text-white' : 'bg-white/90 text-havane'}`}>
             🔦 {lampe ? 'Éteindre' : 'Lampe'}
+          </button>
+        )}
+        {zoomDispo && (
+          <button onClick={basculerZoom} className={`absolute top-4 left-4 rounded-full px-4 py-2 text-sm font-semibold ${zoom ? 'bg-laiton text-white' : 'bg-white/90 text-havane'}`}>
+            🔍 {zoom ? '×1' : '×2'}
           </button>
         )}
         {erreur && <p className="absolute inset-x-4 top-16 bg-white rounded-lg p-3 text-sm text-corail">{erreur}</p>}
@@ -493,7 +541,7 @@ export function Scanner({ fermer, onCode, message, courant, onQte, resume, cherc
             {courant.qte === 0 && <p className="text-xs text-corail text-center">{garage ? 'Retiré du garage' : etiquettes ? 'Retiré des étiquettes' : 'Retiré du panier'}</p>}
           </div>
         ) : (
-          <p className="text-white/70 text-xs text-center">Tenez le téléphone à 10–15 cm, code-barres à plat dans le cadre.</p>
+          <p className="text-white/70 text-xs text-center">Code dans le cadre, téléphone à 15–20 cm. Flou ? Reculez un peu (ou 🔍 ×2).</p>
         )}
         {courant && <p className="text-white/60 text-xs text-center">{garage ? 'Quantité rangée, puis scannez le produit suivant.' : etiquettes ? 'Nombre d’étiquettes, puis scannez l’article suivant.' : 'Réglez la quantité, puis scannez le cigare suivant.'}</p>}
         {chercher && (
