@@ -610,7 +610,7 @@ function FicheCarte({
     setErreur(null)
     try {
       const fond = carte.fond_chemin ? await telechargerCarte(carte.fond_chemin) : img ?? (await telechargerCarte(carte.chemin))
-      setEdition({ fond, r: carte.reglages ?? { ...reglagesParDefaut(''), signature: 'aucune' } })
+      setEdition({ fond, r: carte.reglages ?? { ...reglagesParDefaut(''), signature: 'aucune', sigVisible: false } })
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'Image introuvable')
     } finally {

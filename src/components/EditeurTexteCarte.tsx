@@ -10,6 +10,7 @@ import '@fontsource/montserrat/300.css'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
 export type Police = 'greatvibes' | 'dancing' | 'playfair' | 'montserrat'
+/** Ancien réglage (avant que la signature soit placée librement), gardé pour les cartes déjà faites. */
 export type PosSignature = 'dessus' | 'dessous' | 'aucune'
 
 export type ReglagesTexte = {
@@ -19,9 +20,39 @@ export type ReglagesTexte = {
   couleur: string // #rrggbb
   x: number // centre du bloc de texte, 0 → 1
   y: number // centre du bloc de texte, 0 → 1
-  signature: PosSignature
+  signature: PosSignature // ancien réglage, remplacé par sig* ci-dessous
+  sigVisible?: boolean
+  sigX?: number // centre de la signature « By Carpe Diem », 0 → 1
+  sigY?: number
+  sigTaille?: number // 0.5 → 2 (1 = taille normale)
+  sigCouleur?: string // vide = même couleur que le texte
   voile: number // 0 → 1
   ombre: boolean
+}
+
+/** Écart vertical (fraction de la hauteur) entre le centre du texte et une signature collée au-dessus / en dessous. */
+export function ecartSignature(r: ReglagesTexte): number {
+  const p = POLICES_BASE[r.police] ?? 0.16
+  const nb = Math.max(1, r.texte.split('\n').filter((l) => l.trim()).length)
+  const taille = (p * r.taille) / 1.5 // hauteur d'une ligne / hauteur de la carte (carte 2:3)
+  const interligne = taille * (r.police === 'greatvibes' ? 1.05 : 1.2)
+  const hauteur = interligne * (nb - 1) + taille
+  return hauteur / 2 + 0.035
+}
+
+const POLICES_BASE: Record<string, number> = { greatvibes: 0.16, dancing: 0.13, playfair: 0.12, montserrat: 0.1 }
+
+/** Complète les réglages des anciennes cartes (signature collée au-dessus / en dessous du texte). */
+export function normaliser(r: ReglagesTexte): Required<ReglagesTexte> {
+  const ecart = ecartSignature(r)
+  return {
+    ...r,
+    sigVisible: r.sigVisible ?? r.signature !== 'aucune',
+    sigX: r.sigX ?? r.x,
+    sigY: r.sigY ?? Math.min(0.97, Math.max(0.03, r.signature === 'dessous' ? r.y + ecart : r.y - ecart)),
+    sigTaille: r.sigTaille ?? 1,
+    sigCouleur: r.sigCouleur ?? '',
+  }
 }
 
 export const POLICES: { cle: Police; nom: string; css: string; style: string; base: number }[] = [
@@ -34,7 +65,10 @@ export const POLICES: { cle: Police; nom: string; css: string; style: string; ba
 export const COULEURS_RAPIDES = ['#3B3026', '#FFFFFF', '#B8892E', '#123A6B', '#8C2F39', '#2F5D50', '#000000']
 
 export function reglagesParDefaut(texte = '', y = 0.2): ReglagesTexte {
-  return { texte, police: 'greatvibes', taille: 1, couleur: '#3B3026', x: 0.5, y, signature: 'dessus', voile: 0.35, ombre: true }
+  return {
+    texte, police: 'greatvibes', taille: 1, couleur: '#3B3026', x: 0.5, y, signature: 'dessus',
+    sigVisible: true, sigX: 0.5, sigY: Math.max(0.03, y - ecartSignature({ texte, police: 'greatvibes', taille: 1 } as ReglagesTexte)), sigTaille: 1, sigCouleur: '', voile: 0.35, ombre: true,
+  }
 }
 
 function clair(hex: string): boolean {
@@ -46,7 +80,13 @@ function clair(hex: string): boolean {
 }
 
 /** Dessine l'image de fond + le texte sur un canvas w × h (carte 2:3). */
-export function dessinerCarte(canvas: HTMLCanvasElement, img: HTMLImageElement, r: ReglagesTexte, w: number, h: number) {
+export function dessinerCarte(
+  canvas: HTMLCanvasElement,
+  img: HTMLImageElement,
+  reglages: ReglagesTexte,
+  w: number,
+  h: number,
+) {
   canvas.width = w
   canvas.height = h
   const ctx = canvas.getContext('2d')!
@@ -55,9 +95,9 @@ export function dessinerCarte(canvas: HTMLCanvasElement, img: HTMLImageElement, 
   const dh = img.naturalHeight * e
   ctx.drawImage(img, (w - dw) / 2, (h - dh) / 2, dw, dh)
 
+  const r = normaliser(reglages)
   const lignes = r.texte.split('\n').map((l) => l.trim()).filter(Boolean)
-  const avecSig = r.signature !== 'aucune'
-  if (!lignes.length && !avecSig) return
+  if (!lignes.length && !r.sigVisible) return
 
   const p = POLICES.find((x) => x.cle === r.police) ?? POLICES[0]
   const police = (t: number) => `${p.style}${t}px ${p.css}`
@@ -69,29 +109,26 @@ export function dessinerCarte(canvas: HTMLCanvasElement, img: HTMLImageElement, 
     ctx.font = police(taille)
   }
   const interligne = taille * (r.police === 'greatvibes' ? 1.05 : 1.2)
-  const tailleSig = Math.max(w * 0.035, Math.min(w * 0.06, taille * 0.36))
-  const ecartSig = tailleSig * 0.7
-
   const hauteurTitre = lignes.length ? interligne * (lignes.length - 1) + taille : 0
-  const hauteurSig = avecSig ? tailleSig + (lignes.length ? ecartSig : 0) : 0
-  const hauteurBloc = hauteurTitre + hauteurSig
-  const cx = r.x * w
-  const haut = r.y * h - hauteurBloc / 2
-
-  ctx.font = police(taille)
   const largeurTitre = Math.max(0, ...lignes.map((l) => ctx.measureText(l).width))
-  const largeurBloc = Math.max(largeurTitre, avecSig ? w * 0.55 : 0)
 
-  // Voile doux (ellipse floue) derrière le texte.
-  const estClair = clair(r.couleur)
-  if (r.voile > 0) {
+  const tailleSig = w * 0.045 * r.sigTaille
+  ctx.font = `${tailleSig}px "Great Vibes", cursive`
+  const largeurSigTexte = ctx.measureText('By Carpe Diem').width
+  const trait = w * 0.13 * Math.min(1.4, r.sigTaille)
+  const largeurSig = largeurSigTexte + 2 * (w * 0.025 + trait)
+  const couleurSig = r.sigCouleur || r.couleur
+
+  // Voile doux (ellipse floue) derrière un élément.
+  const voile = (cx: number, cy: number, larg: number, haut: number, couleur: string) => {
+    if (r.voile <= 0) return
     ctx.save()
-    const rx = largeurBloc * 0.62 + w * 0.06
-    const ry = hauteurBloc * 0.62 + h * 0.04
-    ctx.translate(cx, haut + hauteurBloc / 2)
+    const rx = larg * 0.62 + w * 0.05
+    const ry = haut * 0.62 + h * 0.035
+    ctx.translate(cx, cy)
     ctx.scale(rx / ry, 1)
     const g = ctx.createRadialGradient(0, 0, 0, 0, 0, ry)
-    const c = estClair ? '0,0,0' : '255,255,255'
+    const c = clair(couleur) ? '0,0,0' : '255,255,255'
     g.addColorStop(0, `rgba(${c},${0.75 * r.voile})`)
     g.addColorStop(0.6, `rgba(${c},${0.45 * r.voile})`)
     g.addColorStop(1, `rgba(${c},0)`)
@@ -101,48 +138,54 @@ export function dessinerCarte(canvas: HTMLCanvasElement, img: HTMLImageElement, 
     ctx.fill()
     ctx.restore()
   }
+  const ombre = (couleur: string) => {
+    if (!r.ombre) return
+    ctx.shadowColor = clair(couleur) ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.65)'
+    ctx.shadowBlur = w * 0.012
+  }
+  const sansOmbre = () => {
+    ctx.shadowBlur = 0
+    ctx.shadowColor = 'transparent'
+  }
+
+  const tx = r.x * w
+  const ty = r.y * h
+  const sx = r.sigX * w
+  const sy = r.sigY * h
+  if (lignes.length) voile(tx, ty, largeurTitre, hauteurTitre, r.couleur)
+  if (r.sigVisible) voile(sx, sy, largeurSig * 0.8, tailleSig, couleurSig)
 
   ctx.textAlign = 'center'
   ctx.textBaseline = 'alphabetic'
-  ctx.fillStyle = r.couleur
-  if (r.ombre) {
-    ctx.shadowColor = estClair ? 'rgba(0,0,0,0.5)' : 'rgba(255,255,255,0.65)'
-    ctx.shadowBlur = w * 0.012
+
+  // Texte principal, centré sur (x, y).
+  if (lignes.length) {
+    ctx.fillStyle = r.couleur
+    ombre(r.couleur)
+    ctx.font = police(taille)
+    const haut = ty - hauteurTitre / 2
+    lignes.forEach((l, i) => ctx.fillText(l, tx, haut + taille * 0.85 + i * interligne))
+    sansOmbre()
   }
 
-  const dessinerSignature = (yBase: number) => {
+  // Signature « By Carpe Diem », centrée sur (sigX, sigY), avec ses deux petits traits.
+  if (r.sigVisible) {
+    ctx.fillStyle = couleurSig
+    ctx.strokeStyle = couleurSig
+    ombre(couleurSig)
     ctx.font = `${tailleSig}px "Great Vibes", cursive`
-    ctx.fillText('By Carpe Diem', cx, yBase)
-    const lt = ctx.measureText('By Carpe Diem').width
-    ctx.strokeStyle = r.couleur
+    const yb = sy + tailleSig * 0.3
+    ctx.fillText('By Carpe Diem', sx, yb)
     ctx.lineWidth = Math.max(1, w * 0.0015)
-    const yl = yBase - tailleSig * 0.3
-    const trait = w * 0.13
+    const yl = yb - tailleSig * 0.3
     ctx.beginPath()
-    ctx.moveTo(cx - lt / 2 - w * 0.025 - trait, yl)
-    ctx.lineTo(cx - lt / 2 - w * 0.025, yl)
-    ctx.moveTo(cx + lt / 2 + w * 0.025, yl)
-    ctx.lineTo(cx + lt / 2 + w * 0.025 + trait, yl)
+    ctx.moveTo(sx - largeurSigTexte / 2 - w * 0.025 - trait, yl)
+    ctx.lineTo(sx - largeurSigTexte / 2 - w * 0.025, yl)
+    ctx.moveTo(sx + largeurSigTexte / 2 + w * 0.025, yl)
+    ctx.lineTo(sx + largeurSigTexte / 2 + w * 0.025 + trait, yl)
     ctx.stroke()
+    sansOmbre()
   }
-
-  let y = haut
-  if (avecSig && r.signature === 'dessus') {
-    y += tailleSig * 0.85
-    dessinerSignature(y)
-    y += tailleSig * 0.15 + (lignes.length ? ecartSig : 0)
-  }
-  ctx.font = police(taille)
-  lignes.forEach((l, i) => {
-    ctx.fillText(l, cx, y + taille * 0.85 + i * interligne)
-  })
-  y += hauteurTitre
-  if (avecSig && r.signature === 'dessous') {
-    y += (lignes.length ? ecartSig : 0) + tailleSig * 0.85
-    dessinerSignature(y)
-  }
-  ctx.shadowBlur = 0
-  ctx.shadowColor = 'transparent'
 }
 
 export async function policesPretes() {
@@ -166,6 +209,8 @@ export function EditeurTexte({
   const apercu = useRef<HTMLCanvasElement>(null)
   const [polices, setPolices] = useState(false)
   const glisse = useRef(false)
+  const [cible, setCible] = useState<'texte' | 'signature'>('texte')
+  const n = normaliser(reglages)
 
   useEffect(() => {
     policesPretes().finally(() => setPolices(true))
@@ -177,12 +222,32 @@ export function EditeurTexte({
 
   const maj = <K extends keyof ReglagesTexte>(k: K, v: ReglagesTexte[K]) => onChange({ ...reglages, [k]: v })
 
-  function placer(e: PointerEvent<HTMLCanvasElement>) {
+  function position(e: PointerEvent<HTMLCanvasElement>) {
     const b = e.currentTarget.getBoundingClientRect()
     const x = Math.min(0.95, Math.max(0.05, (e.clientX - b.left) / b.width))
     const y = Math.min(0.97, Math.max(0.03, (e.clientY - b.top) / b.height))
-    // Aimant au centre horizontal (évite un texte légèrement décalé sans le vouloir).
-    onChange({ ...reglages, x: Math.abs(x - 0.5) < 0.04 ? 0.5 : x, y })
+    // Aimant au centre horizontal (évite un élément légèrement décalé sans le vouloir).
+    return { x: Math.abs(x - 0.5) < 0.04 ? 0.5 : x, y }
+  }
+
+  function deplacer(qui: 'texte' | 'signature', p: { x: number; y: number }) {
+    if (qui === 'texte') onChange({ ...n, x: p.x, y: p.y })
+    else onChange({ ...n, sigVisible: true, sigX: p.x, sigY: p.y })
+  }
+
+  function debut(e: PointerEvent<HTMLCanvasElement>) {
+    const p = position(e)
+    // On attrape l'élément le plus proche du doigt (texte ou signature).
+    let qui = cible
+    const aTexte = n.texte.trim().length > 0
+    if (aTexte && n.sigVisible) {
+      const dT = Math.hypot(p.x - n.x, (p.y - n.y) * 1.5)
+      const dS = Math.hypot(p.x - n.sigX, (p.y - n.sigY) * 1.5)
+      qui = dS < dT ? 'signature' : 'texte'
+    } else if (!aTexte && n.sigVisible) qui = 'signature'
+    else qui = 'texte'
+    setCible(qui)
+    deplacer(qui, p)
   }
 
   const puce = (actif: boolean) =>
@@ -198,26 +263,41 @@ export function EditeurTexte({
           onPointerDown={(e) => {
             glisse.current = true
             e.currentTarget.setPointerCapture(e.pointerId)
-            placer(e)
+            debut(e)
           }}
-          onPointerMove={(e) => glisse.current && placer(e)}
+          onPointerMove={(e) => glisse.current && deplacer(cible, position(e))}
           onPointerUp={() => (glisse.current = false)}
           onPointerCancel={() => (glisse.current = false)}
         />
-        <p className="text-xs text-encre/50 text-center mt-1">👆 Touchez ou glissez sur l’image pour placer le texte</p>
-        <div className="flex justify-center gap-2 mt-1">
+        <p className="text-xs text-encre/50 text-center mt-1">
+          👆 Glissez le texte ou la signature avec le doigt (l’élément le plus proche suit)
+        </p>
+        <div className="flex justify-center gap-2 mt-2">
+          <button onClick={() => setCible('texte')} className={puce(cible === 'texte')}>
+            Texte
+          </button>
+          <button onClick={() => setCible('signature')} className={puce(cible === 'signature')}>
+            By Carpe Diem
+          </button>
+        </div>
+        <div className="flex justify-center gap-3 mt-1">
           {(
             [
-              ['En haut', 0.2],
+              ['En haut', 0.12],
               ['Au milieu', 0.5],
-              ['En bas', 0.8],
+              ['En bas', 0.9],
             ] as [string, number][]
           ).map(([nom, y]) => (
-            <button key={nom} onClick={() => onChange({ ...reglages, x: 0.5, y })} className="text-xs text-havane underline">
+            <button
+              key={nom}
+              onClick={() => deplacer(cible, { x: 0.5, y: cible === 'texte' ? Math.min(0.85, Math.max(0.18, y)) : y })}
+              className="text-xs text-havane underline"
+            >
               {nom}
             </button>
           ))}
         </div>
+        <p className="text-[11px] text-encre/40 text-center">Les raccourcis déplacent : {cible === 'texte' ? 'le texte' : 'la signature'}</p>
       </div>
 
       <div className="space-y-1">
@@ -286,23 +366,80 @@ export function EditeurTexte({
         </div>
       </div>
 
-      <div className="space-y-2">
-        <p className="text-sm font-medium">Signature « By Carpe Diem »</p>
-        <div className="flex flex-wrap gap-2">
-          <button onClick={() => maj('signature', 'dessus')} className={puce(reglages.signature === 'dessus')}>
-            Au-dessus
-          </button>
-          <button onClick={() => maj('signature', 'dessous')} className={puce(reglages.signature === 'dessous')}>
-            En dessous
-          </button>
-          <button onClick={() => maj('signature', 'aucune')} className={puce(reglages.signature === 'aucune')}>
-            Sans
-          </button>
+      <div className="space-y-2 bg-white/60 rounded-xl p-3">
+        <div className="flex items-center justify-between">
+          <p className="text-sm font-medium">Signature « By Carpe Diem »</p>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={n.sigVisible}
+              onChange={(e) => onChange({ ...n, sigVisible: e.target.checked })}
+            />
+            Afficher
+          </label>
         </div>
+        {n.sigVisible && (
+          <>
+            <div className="flex flex-wrap gap-2">
+              <button
+                onClick={() => {
+                  setCible('signature')
+                  onChange({ ...n, sigX: n.x, sigY: Math.max(0.03, n.y - ecartSignature(n)) })
+                }}
+                className={puce(false)}
+              >
+                Juste au-dessus du texte
+              </button>
+              <button
+                onClick={() => {
+                  setCible('signature')
+                  onChange({ ...n, sigX: n.x, sigY: Math.min(0.97, n.y + ecartSignature(n)) })
+                }}
+                className={puce(false)}
+              >
+                Juste en dessous
+              </button>
+            </div>
+            <label className="block space-y-1">
+              <span className="text-xs text-encre/60">Taille de la signature</span>
+              <input
+                type="range"
+                min={0.5}
+                max={2}
+                step={0.05}
+                value={n.sigTaille}
+                onChange={(e) => onChange({ ...n, sigTaille: Number(e.target.value) })}
+                className="w-full accent-havane"
+              />
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-encre/60">Couleur :</span>
+              <button onClick={() => onChange({ ...n, sigCouleur: '' })} className={puce(!n.sigCouleur)}>
+                Comme le texte
+              </button>
+              {COULEURS_RAPIDES.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => onChange({ ...n, sigCouleur: c })}
+                  aria-label={c}
+                  className={`w-7 h-7 rounded-full border ${n.sigCouleur.toLowerCase() === c.toLowerCase() ? 'ring-2 ring-offset-2 ring-havane' : ''}`}
+                  style={{ background: c }}
+                />
+              ))}
+              <input
+                type="color"
+                value={n.sigCouleur || n.couleur}
+                onChange={(e) => onChange({ ...n, sigCouleur: e.target.value })}
+                className="w-7 h-7 rounded-full border-0 p-0 bg-transparent"
+                aria-label="Autre couleur"
+              />
+            </div>
+          </>
+        )}
       </div>
 
       <label className="block space-y-1">
-        <span className="text-sm font-medium">Fond derrière le texte (lisibilité)</span>
+        <span className="text-sm font-medium">Fond derrière le texte et la signature (lisibilité)</span>
         <input
           type="range"
           min={0}
