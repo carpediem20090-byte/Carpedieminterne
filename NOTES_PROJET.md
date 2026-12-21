@@ -358,3 +358,10 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
   l'étiquette est penchée de plus de ~10° ; un QR de 10 mm du même code passe ~5 fois plus souvent (50/60 contre 4/60).
 - dessin.ts : option setAvecQR(true) = code-barres décalé à gauche + QR 10,2 mm à droite (même code Bimedia).
   PAS ENCORE ACTIVÉE (false par défaut) : en attente de l'accord du patron + test d'une planche (douchette caisse inchangée : elle garde le code-barres).
+
+## 21/12/2026 — Journal de dégustation des clients
+- Appli cigares : sur chaque carte allumée de la collection (BoutiqueCollection → JournalDegustation.tsx), section « Mon journal »
+  (🔒 rien que pour vous) : date, note 1–10, moment, accords, impressions. Table `tastings` existante, is_public=false.
+  Règles d'accès déjà en place : le client voit/modifie les siennes, les admins lisent tout.
+- Appli interne : la fiche client (page Clients) montre « 📝 Son journal de dégustation » + les photos de cartes du client.
+  shop_client_file renvoie journal + photos ; collection-relais v8 signe les liens des photos (1 h).

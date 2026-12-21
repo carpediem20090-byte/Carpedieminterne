@@ -240,6 +240,37 @@ function Fiche({ code, retour }: { code: string; retour: () => void }) {
         </section>
       )}
 
+      {((f.journal?.length ?? 0) > 0 || (f.photos?.length ?? 0) > 0) && (
+        <section className="rounded-2xl bg-white border p-4">
+          <h2 className="font-semibold text-havane">📝 Son journal de dégustation</h2>
+          <p className="text-xs text-encre/50">Ce qu'il note dans l'appli cigares (lui seul le voit, et l'équipe ici).</p>
+          {(f.photos?.length ?? 0) > 0 && (
+            <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+              {f.photos!.filter(ph => ph.url).map(ph => (
+                <a key={ph.path} href={ph.url} target="_blank" rel="noreferrer" className="shrink-0 w-24">
+                  <img src={ph.url} alt="" className="h-24 w-24 rounded-lg object-cover" />
+                  <span className="block truncate text-[11px] text-encre/60 mt-0.5">{ph.nom}</span>
+                </a>
+              ))}
+            </div>
+          )}
+          <ul className="mt-1 divide-y">
+            {(f.journal ?? []).map(n => (
+              <li key={n.id} className="py-2.5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="min-w-0 truncate text-sm font-medium">{n.num ? `N° ${n.num} · ` : ''}{n.marque} — {n.nom}</span>
+                  <span className="shrink-0 font-semibold text-laiton">{n.note}/10</span>
+                </div>
+                <p className="text-xs text-encre/50">
+                  {[new Date(n.le + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric' }), n.moment, n.accords?.length ? 'avec ' + n.accords.join(', ').toLowerCase() : null].filter(Boolean).join(' · ')}
+                </p>
+                {n.commentaire && <p className="text-sm mt-0.5 whitespace-pre-line">{n.commentaire}</p>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* Gestion : modifier, mot de passe */}
       <section className="rounded-2xl bg-white border p-4 space-y-3">
         <div className="flex flex-wrap gap-2">

@@ -71,7 +71,14 @@ export type FicheClient = {
   member_code: string; numero: number | null; prenom: string | null; nom: string | null; pseudo: string | null
   telephone: string | null; identifiant: string | null; appli: boolean; cree_par_equipe: boolean; inscrit_le: string
   visites: Visite[]; achats: AchatCigare[]; degustations: number
+  journal?: NoteJournal[]; photos?: PhotoCarte[]
 }
+/* Journal de dégustation du client (privé pour lui dans l'appli cigares, lisible par l'équipe). */
+export type NoteJournal = {
+  id: string; cigar_id: string; marque: string; nom: string; num: string | null
+  le: string; note: number; moment: string | null; accords: string[] | null; commentaire: string | null
+}
+export type PhotoCarte = { cigar_id: string; path: string; url?: string; marque: string; nom: string }
 
 export async function clientsRecents(): Promise<ClientCollection[]> {
   const r = await relais<{ clients: ClientCollection[] }>({ action: 'recents' })
