@@ -28,7 +28,7 @@ export const FORMATS: Record<
   { nom: string; court: string; l: number; h: number; colonnes: number; lignes: number; ecartX: number; ecartY: number; traits: boolean; parFeuille: number; px: [number, number] }
 > = {
   grand: { nom: 'Grande carte 10 × 15', court: '10 × 15', l: 100, h: 150, colonnes: 2, lignes: 1, ecartX: 10, ecartY: 0, traits: true, parFeuille: 2, px: [1280, 1920] },
-  petit: { nom: 'Petite carte de pub (cadeaux) 10 × 7', court: '10 × 7', l: 70, h: 100, colonnes: 4, lignes: 2, ecartX: 3, ecartY: 3, traits: false, parFeuille: 8, px: [1600, 1120] },
+  petit: { nom: 'Petite carte de pub (cadeaux) 7 × 10', court: '7 × 10', l: 70, h: 100, colonnes: 4, lignes: 2, ecartX: 3, ecartY: 3, traits: false, parFeuille: 8, px: [1600, 1120] },
 }
 
 /** Rapport largeur / hauteur de l'emplacement sur la feuille (2/3 pour la grande, 0,7 pour la petite).

@@ -867,7 +867,7 @@ function FicheCarte({
                 fmt === f ? 'bg-havane text-white border-havane' : 'bg-white text-havane border-havane/30'
               }`}
             >
-              {f === 'grand' ? 'Grande 10 × 15 (2 / feuille)' : 'Petite pub 10 × 7 (8 / feuille)'}
+              {f === 'grand' ? 'Grande 10 × 15 (2 / feuille)' : 'Petite pub 7 × 10 (8 / feuille)'}
             </button>
           ))}
         </div>
