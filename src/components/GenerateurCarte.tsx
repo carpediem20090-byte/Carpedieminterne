@@ -6,7 +6,7 @@ import { useState } from 'react'
 import { EditeurTexte, exporterCarte, reglagesParDefaut, type ReglagesTexte } from './EditeurTexteCarte'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
-import { BUCKET_CARTES, chargerImageDepuis, type DossierCartes } from '../lib/cartesVoeux'
+import { BUCKET_CARTES, FORMATS, chargerImageDepuis, ratioFormat, type DossierCartes, type FormatCarte } from '../lib/cartesVoeux'
 
 // Chaque occasion a une liste de sujets variés [français, anglais pour l'IA] : à chaque
 // génération on en tire un au hasard, avec une palette, un cadrage et une lumière au hasard,
@@ -195,13 +195,16 @@ function occasionPour(dossier: DossierCartes | null): Occasion {
 
 export default function GenerateurCarte({
   dossier,
+  formatInitial = 'grand',
   onFermer,
   onAjoute,
 }: {
   dossier: DossierCartes | null
+  formatInitial?: FormatCarte
   onFermer: () => void
   onAjoute: () => void
 }) {
+  const [format, setFormat] = useState<FormatCarte>(formatInitial)
   const { profile } = useAuth()
   const [occasion, setOccasion] = useState<Occasion>(() => occasionPour(dossier))
   const [style, setStyle] = useState(STYLES[0])
@@ -231,14 +234,18 @@ export default function GenerateurCarte({
       `${occasion.ambiance}.`,
       idee.trim() ? `Main subject: ${idee.trim()}.` : `Main subject: ${sujet[1]}.`,
       `Style: ${st.prompt}. ${auHasard(PALETTES)}, ${auHasard(CADRAGES)}, ${auHasard(LUMIERES)}.`,
-      `Vertical portrait greeting card, beautiful balanced composition, keep a calm, softly blurred empty area in the ${zone} third of the image for a title.`,
+      `${
+        format === 'petit'
+          ? 'Small vertical gift tag card, bold simple composition that reads well at small size'
+          : 'Vertical portrait greeting card, beautiful balanced composition'
+      }, keep a calm, softly blurred empty area in the ${zone} third of the image for a title.`,
       'Absolutely no text, no letters, no words, no numbers, no watermark, no signature.',
     ]
       .filter(Boolean)
       .join(' ')
     try {
       const { data, error } = await supabase.functions.invoke('generer-carte', {
-        body: { prompt, qualite: hauteQualite ? 'haute' : 'standard' },
+        body: { prompt, qualite: hauteQualite ? 'haute' : 'standard', format },
       })
       if (error) {
         let msg = error.message
@@ -268,7 +275,7 @@ export default function GenerateurCarte({
     setTravail('Enregistrement de la carte…')
     setErreur(null)
     try {
-      const { blob, w, h } = await exporterCarte(img, reglages)
+      const { blob, w, h } = await exporterCarte(img, reglages, ratioFormat(format))
       const id = crypto.randomUUID()
       const chemin = `${id}.jpg`
       const fond_chemin = `${id}-fond.${fond.type === 'image/png' ? 'png' : 'jpg'}`
@@ -284,6 +291,7 @@ export default function GenerateurCarte({
         chemin,
         fond_chemin,
         reglages,
+        format,
         largeur: w,
         hauteur: h,
         ajoute_par: profile.id,
@@ -313,6 +321,32 @@ export default function GenerateurCarte({
           <button onClick={onFermer} className="text-2xl leading-none text-encre/50 px-2" aria-label="Fermer">
             ×
           </button>
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-sm font-medium">Taille</p>
+          <div className="grid grid-cols-2 gap-2">
+            {(['grand', 'petit'] as FormatCarte[]).map((f) => (
+              <button
+                key={f}
+                onClick={() => {
+                  if (f !== format) {
+                    setFormat(f)
+                    setImg(null) // l'image déjà faite n'a pas les bonnes proportions
+                    setFond(null)
+                  }
+                }}
+                className={`rounded-xl border px-2 py-2 text-sm text-left ${
+                  format === f ? 'bg-havane text-white border-havane' : 'bg-white text-havane border-havane/30'
+                }`}
+              >
+                <b>{f === 'grand' ? 'Grande carte' : 'Petite carte cadeau'}</b>
+                <span className="block text-xs opacity-80">
+                  {FORMATS[f].court} cm · {FORMATS[f].parFeuille} par feuille
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="space-y-2">
@@ -383,7 +417,7 @@ export default function GenerateurCarte({
 
         {img && (
           <>
-            <EditeurTexte img={img} reglages={reglages} onChange={setReglages} />
+            <EditeurTexte img={img} reglages={reglages} onChange={setReglages} ratio={ratioFormat(format)} />
 
             <button
               onClick={garder}

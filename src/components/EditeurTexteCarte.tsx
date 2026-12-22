@@ -201,10 +201,13 @@ export function EditeurTexte({
   img,
   reglages,
   onChange,
+  ratio = 2 / 3,
 }: {
   img: HTMLImageElement
   reglages: ReglagesTexte
   onChange: (r: ReglagesTexte) => void
+  /** largeur / hauteur de la carte : 2/3 pour la grande (10 × 15), 0,7 pour la petite (7 × 10) */
+  ratio?: number
 }) {
   const apercu = useRef<HTMLCanvasElement>(null)
   const [polices, setPolices] = useState(false)
@@ -217,8 +220,8 @@ export function EditeurTexte({
   }, [])
 
   useEffect(() => {
-    if (apercu.current) dessinerCarte(apercu.current, img, reglages, 480, 720)
-  }, [img, reglages, polices])
+    if (apercu.current) dessinerCarte(apercu.current, img, reglages, 480, Math.round(480 / ratio))
+  }, [img, reglages, polices, ratio])
 
   const maj = <K extends keyof ReglagesTexte>(k: K, v: ReglagesTexte[K]) => onChange({ ...reglages, [k]: v })
 
@@ -260,7 +263,7 @@ export function EditeurTexte({
         <canvas
           ref={apercu}
           className="mx-auto block rounded-lg shadow cursor-move"
-          style={{ touchAction: 'none', height: '38vh', width: 'auto', aspectRatio: '2 / 3' }}
+          style={{ touchAction: 'none', height: '38vh', width: 'auto', aspectRatio: String(ratio) }}
           onPointerDown={(e) => {
             glisse.current = true
             e.currentTarget.setPointerCapture(e.pointerId)
@@ -463,10 +466,14 @@ export function EditeurTexte({
   )
 }
 
-/** Image finale (fond + texte) en JPEG, au moins 1280 × 1920. */
-export async function exporterCarte(img: HTMLImageElement, r: ReglagesTexte): Promise<{ blob: Blob; w: number; h: number }> {
-  const w = Math.round(Math.min(2000, Math.max(1280, Math.min(img.naturalWidth, img.naturalHeight * (2 / 3)))))
-  const h = Math.round(w * 1.5)
+/** Image finale (fond + texte) en JPEG, au moins 1120 px de large, aux proportions de la carte. */
+export async function exporterCarte(
+  img: HTMLImageElement,
+  r: ReglagesTexte,
+  ratio = 2 / 3,
+): Promise<{ blob: Blob; w: number; h: number }> {
+  const w = Math.round(Math.min(2000, Math.max(ratio < 0.68 ? 1280 : 1120, Math.min(img.naturalWidth, img.naturalHeight * ratio))))
+  const h = Math.round(w / ratio)
   const canvas = document.createElement('canvas')
   await policesPretes()
   dessinerCarte(canvas, img, r, w, h)

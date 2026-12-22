@@ -1,5 +1,6 @@
-// Cartes de vœux « by Carpe Diem » : 2 cartes 10 × 15 cm debout, côte à côte,
-// centrées sur un A4 paysage avec 1 cm d'écart entre les deux.
+// Cartes « by Carpe Diem », deux tailles, toujours sur un A4 paysage :
+//   * grand : 2 cartes 10 × 15 cm debout, côte à côte, 1 cm d'écart, traits de coupe ;
+//   * petit : 8 petites cartes cadeau 7 × 10 cm (4 × 2), 3 mm d'écart (comme les planches Canva).
 // La feuille est dessinée sur un canvas puis exportée en JPEG 300 dpi.
 
 import { supabase } from './supabase'
@@ -17,7 +18,21 @@ export type CarteVoeux = {
   dossier_id: string | null
   fond_chemin: string | null
   reglages: import('../components/EditeurTexteCarte').ReglagesTexte | null
+  format: FormatCarte
 }
+
+export type FormatCarte = 'grand' | 'petit'
+
+export const FORMATS: Record<
+  FormatCarte,
+  { nom: string; court: string; l: number; h: number; colonnes: number; lignes: number; ecartX: number; ecartY: number; traits: boolean; parFeuille: number; px: [number, number] }
+> = {
+  grand: { nom: 'Grande carte 10 × 15', court: '10 × 15', l: 100, h: 150, colonnes: 2, lignes: 1, ecartX: 10, ecartY: 0, traits: true, parFeuille: 2, px: [1280, 1920] },
+  petit: { nom: 'Petite carte cadeau 7 × 10', court: '7 × 10', l: 70, h: 100, colonnes: 4, lignes: 2, ecartX: 3, ecartY: 3, traits: false, parFeuille: 8, px: [1120, 1600] },
+}
+
+/** Rapport largeur / hauteur d'une carte (2/3 pour la grande, 0,7 pour la petite). */
+export const ratioFormat = (f: FormatCarte) => FORMATS[f].l / FORMATS[f].h
 
 export type DossierCartes = {
   id: string
@@ -40,38 +55,41 @@ export type ImpressionCarte = {
 }
 
 export const FEUILLE = { l: 297, h: 210 } // mm, A4 paysage
-export const CARTE = { l: 100, h: 150 } // mm, carte debout
-export const ECART = 10 // mm entre les deux cartes
 export const PX_300DPI = 300 / 25.4
 
 type Rect = { x: number; y: number; l: number; h: number }
 
-export function emplacements(): Rect[] {
-  const x0 = (FEUILLE.l - 2 * CARTE.l - ECART) / 2
-  const y0 = (FEUILLE.h - CARTE.h) / 2
-  return [
-    { x: x0, y: y0, l: CARTE.l, h: CARTE.h },
-    { x: x0 + CARTE.l + ECART, y: y0, l: CARTE.l, h: CARTE.h },
-  ]
+export function emplacements(format: FormatCarte = 'grand'): Rect[] {
+  const f = FORMATS[format]
+  const x0 = (FEUILLE.l - f.colonnes * f.l - (f.colonnes - 1) * f.ecartX) / 2
+  const y0 = (FEUILLE.h - f.lignes * f.h - (f.lignes - 1) * f.ecartY) / 2
+  const r: Rect[] = []
+  for (let li = 0; li < f.lignes; li++)
+    for (let co = 0; co < f.colonnes; co++)
+      r.push({ x: x0 + co * (f.l + f.ecartX), y: y0 + li * (f.h + f.ecartY), l: f.l, h: f.h })
+  return r
 }
 
-/** Résolution à l'impression (points par pouce) d'une image mise en 10 × 15. */
-export function resolution(largeur: number, hauteur: number): number {
+/** Résolution à l'impression (points par pouce) d'une image mise au format de la carte. */
+export function resolution(largeur: number, hauteur: number, format: FormatCarte = 'grand'): number {
+  const f = FORMATS[format]
   const court = Math.min(largeur, hauteur)
   const long = Math.max(largeur, hauteur)
-  return Math.round(Math.min(court / (CARTE.l / 25.4), long / (CARTE.h / 25.4)))
+  return Math.round(Math.min(court / (f.l / 25.4), long / (f.h / 25.4)))
 }
 
 /**
  * Dessine la feuille. `pxParMm` = PX_300DPI pour l'impression, plus petit pour un aperçu.
- * `img` : une image (les 2 cartes identiques) ou [gauche, droite] (une place peut rester vide).
+ * `img` : une image (toutes les places identiques) ou une liste, place par place (null = place vide).
  */
 export function dessinerFeuille(
   canvas: HTMLCanvasElement,
   img: HTMLImageElement | (HTMLImageElement | null)[],
   pxParMm: number,
+  format: FormatCarte = 'grand',
 ) {
-  const imgs = Array.isArray(img) ? img : [img, img]
+  const n = FORMATS[format].parFeuille
+  const imgs = Array.isArray(img) ? img : Array.from({ length: n }, () => img)
   canvas.width = Math.round(FEUILLE.l * pxParMm)
   canvas.height = Math.round(FEUILLE.h * pxParMm)
   const ctx = canvas.getContext('2d')!
@@ -80,7 +98,7 @@ export function dessinerFeuille(
   ctx.imageSmoothingQuality = 'high'
   const mm = (v: number) => v * pxParMm
 
-  const cartes = emplacements()
+  const cartes = emplacements(format)
   cartes.forEach((c, i) => {
     const im = imgs[i]
     if (!im) return
@@ -91,7 +109,7 @@ export function dessinerFeuille(
     dessinerImage(ctx, im, { x: mm(c.x), y: mm(c.y), l: mm(c.l), h: mm(c.h) })
     ctx.restore()
   })
-  dessinerTraits(ctx, cartes.filter((_, i) => imgs[i]), pxParMm)
+  if (FORMATS[format].traits) dessinerTraits(ctx, cartes.filter((_, i) => imgs[i]), pxParMm)
 }
 
 /** Remplit la carte (rogne au centre si les proportions ne sont pas exactement 10 × 15), tourne si l'image est couchée. */
@@ -127,8 +145,8 @@ function dessinerTraits(ctx: CanvasRenderingContext2D, cartes: Rect[], pxParMm: 
   }
   if (!cartes.length) return
   const gauche = cartes[0].x
-  const droite = cartes[cartes.length - 1].x + CARTE.l
-  for (const y of [cartes[0].y, cartes[0].y + CARTE.h]) {
+  const droite = cartes[cartes.length - 1].x + cartes[cartes.length - 1].l
+  for (const y of [cartes[0].y, cartes[0].y + cartes[0].h]) {
     ctx.moveTo(mm(gauche - ecart), mm(y))
     ctx.lineTo(mm(gauche - ecart - long), mm(y))
     ctx.moveTo(mm(droite + ecart), mm(y))
@@ -137,9 +155,12 @@ function dessinerTraits(ctx: CanvasRenderingContext2D, cartes: Rect[], pxParMm: 
   ctx.stroke()
 }
 
-export async function feuilleJpeg(img: HTMLImageElement | (HTMLImageElement | null)[]): Promise<Blob> {
+export async function feuilleJpeg(
+  img: HTMLImageElement | (HTMLImageElement | null)[],
+  format: FormatCarte = 'grand',
+): Promise<Blob> {
   const canvas = document.createElement('canvas')
-  dessinerFeuille(canvas, img, PX_300DPI)
+  dessinerFeuille(canvas, img, PX_300DPI, format)
   const blob = await new Promise<Blob>((ok, ko) =>
     canvas.toBlob((b) => (b ? ok(b) : ko(new Error('Image impossible à créer'))), 'image/jpeg', 0.92),
   )
@@ -190,4 +211,34 @@ export async function telechargerCarte(chemin: string): Promise<HTMLImageElement
     // L'image reste décodée en mémoire ; l'URL peut être libérée un peu plus tard.
     setTimeout(() => URL.revokeObjectURL(url), 60_000)
   }
+}
+
+/**
+ * Découpe une liste de cartes (dans l'ordre) en feuilles, par taille :
+ * les grandes 2 par feuille, les petites 8 par feuille ; les places restantes sont vides.
+ */
+export function enFeuilles<T>(cartes: { valeur: T; format: FormatCarte }[]): { format: FormatCarte; places: (T | null)[] }[] {
+  const feuilles: { format: FormatCarte; places: (T | null)[] }[] = []
+  for (const format of ['grand', 'petit'] as FormatCarte[]) {
+    const liste = cartes.filter((c) => c.format === format).map((c) => c.valeur)
+    const n = FORMATS[format].parFeuille
+    for (let i = 0; i < liste.length; i += n) {
+      const places: (T | null)[] = liste.slice(i, i + n)
+      while (places.length < n) places.push(null)
+      feuilles.push({ format, places })
+    }
+  }
+  return feuilles
+}
+
+/** PDF A4 paysage, une feuille JPEG par page, à la taille exacte (pour l'envoyer ou l'imprimer ailleurs). */
+export async function feuillesEnPdf(jpegs: Blob[]): Promise<Blob> {
+  const { jsPDF } = await import('jspdf')
+  const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true })
+  for (let i = 0; i < jpegs.length; i++) {
+    if (i > 0) pdf.addPage('a4', 'landscape')
+    const octets = new Uint8Array(await jpegs[i].arrayBuffer())
+    pdf.addImage(octets, 'JPEG', 0, 0, FEUILLE.l, FEUILLE.h, undefined, 'NONE')
+  }
+  return pdf.output('blob')
 }

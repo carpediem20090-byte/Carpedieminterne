@@ -6,9 +6,14 @@ import GenerateurCarte from '../components/GenerateurCarte'
 import { EditeurTexte, exporterCarte, reglagesParDefaut, type ReglagesTexte } from '../components/EditeurTexteCarte'
 import {
   BUCKET_CARTES,
+  FORMATS,
   dessinerFeuille,
+  enFeuilles,
   feuilleJpeg,
+  feuillesEnPdf,
+  ratioFormat,
   resolution,
+  type FormatCarte,
   telechargerCarte,
   type CarteVoeux,
   type DossierCartes,
@@ -34,6 +39,31 @@ function chargerDimensions(fichier: File): Promise<{ l: number; h: number }> {
   })
 }
 
+function nomFichier(t: string) {
+  return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'cartes'
+}
+
+function telechargerBlob(blob: Blob, nom: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = nom
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
+
+/** Fabrique le PDF A4 (une page par feuille) d'une liste de cartes, dans l'ordre, et le télécharge. */
+async function telechargerPdf(liste: CarteVoeux[], nom: string) {
+  const images = new Map<string, HTMLImageElement>()
+  for (const c of liste) if (!images.has(c.id)) images.set(c.id, await telechargerCarte(c.chemin))
+  const feuilles = enFeuilles(liste.map((c) => ({ valeur: c, format: c.format ?? 'grand' })))
+  const jpegs: Blob[] = []
+  for (const f of feuilles) jpegs.push(await feuilleJpeg(f.places.map((c) => (c ? images.get(c.id)! : null)), f.format))
+  telechargerBlob(await feuillesEnPdf(jpegs), `${nomFichier(nom)}.pdf`)
+}
+
 export default function CartesVoeux() {
   const { profile } = useAuth()
   const [cartes, setCartes] = useState<CarteVoeux[]>([])
@@ -51,6 +81,8 @@ export default function CartesVoeux() {
   const [selection, setSelection] = useState<{ id: string; n: number }[]>([])
   const [panier, setPanier] = useState(false)
   const [generateur, setGenerateur] = useState(false)
+  // Taille affichée dans un dossier, et taille des cartes ajoutées / créées
+  const [taille, setTaille] = useState<FormatCarte>('grand')
 
   async function charger() {
     const [{ data, error }, { data: ds }] = await Promise.all([
@@ -110,7 +142,7 @@ export default function CartesVoeux() {
         const titre = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 80) || 'Carte'
         const { error: e2 } = await supabase
           .from('cartes_voeux')
-          .insert({ titre, chemin, largeur: dim.l, hauteur: dim.h, ajoute_par: profile.id, dossier_id })
+          .insert({ titre, chemin, largeur: dim.l, hauteur: dim.h, ajoute_par: profile.id, dossier_id, format: taille })
         if (e2) throw new Error(e2.message)
       } catch (e) {
         setErreur(e instanceof Error ? e.message : 'Envoi impossible')
@@ -163,10 +195,17 @@ export default function CartesVoeux() {
     setSelection((sel) => (sel.some((x) => x.id === c.id) ? sel.filter((x) => x.id !== c.id) : [...sel, { id: c.id, n: 2 }]))
   }
   const totalCartes = selection.reduce((t, x) => t + x.n, 0)
-  const totalFeuilles = Math.ceil(totalCartes / 2)
+  const totalFeuilles = enFeuilles(
+    selection.flatMap((x) => {
+      const format = cartes.find((c) => c.id === x.id)?.format ?? 'grand'
+      return Array.from({ length: x.n }, () => ({ valeur: x.id, format }))
+    }),
+  ).length
   const sansDossier = cartes.filter((c) => !c.dossier_id || !dossiers.some((d) => d.id === c.dossier_id))
   const dossierOuvert = vue && vue !== SANS ? dossiers.find((d) => d.id === vue) ?? null : null
-  const affichees = vue === SANS ? sansDossier : dossierOuvert ? cartes.filter((c) => c.dossier_id === dossierOuvert.id) : []
+  const dansDossier = vue === SANS ? sansDossier : dossierOuvert ? cartes.filter((c) => c.dossier_id === dossierOuvert.id) : []
+  const affichees = dansDossier.filter((c) => (c.format ?? 'grand') === taille)
+  const nbAutreTaille = dansDossier.length - affichees.length
 
   const boutonAjouter = (
     <label className="shrink-0 text-sm font-medium text-white bg-havane rounded-lg px-3 py-2 cursor-pointer">
@@ -189,7 +228,9 @@ export default function CartesVoeux() {
       {vue === null ? (
         <div>
           <h1 className="text-lg font-semibold text-havane">💌 Cartes</h1>
-          <p className="text-sm text-encre/60">Choisissez un dossier, puis une carte : 2 cartes 10 × 15 sur un A4 cartonné.</p>
+          <p className="text-sm text-encre/60">
+            Choisissez un dossier, puis une carte : grandes cartes 10 × 15 (2 par feuille) ou petites cartes cadeau 7 × 10 (8 par feuille).
+          </p>
         </div>
       ) : (
         <div className="space-y-2">
@@ -201,6 +242,19 @@ export default function CartesVoeux() {
               {dossierOuvert ? `${dossierOuvert.icone} ${dossierOuvert.nom}` : '📂 Sans dossier'}
             </h1>
             {boutonAjouter}
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            {(['grand', 'petit'] as FormatCarte[]).map((f) => (
+              <button
+                key={f}
+                onClick={() => setTaille(f)}
+                className={`rounded-lg border px-2 py-1.5 text-sm ${
+                  taille === f ? 'bg-havane text-white border-havane' : 'bg-white text-havane border-havane/30'
+                }`}
+              >
+                {f === 'grand' ? 'Grandes 10 × 15' : 'Petites cadeau 7 × 10'}
+              </button>
+            ))}
           </div>
           <button
             onClick={() => setGenerateur(true)}
@@ -294,7 +348,9 @@ export default function CartesVoeux() {
         </div>
       ) : affichees.length === 0 ? (
         <div className="bg-white rounded-2xl shadow-sm p-6 text-center text-sm text-encre/60">
-          Aucune carte dans ce dossier. Touchez « + Ajouter » pour envoyer vos images (une image = une carte 10 × 15).
+          {nbAutreTaille > 0
+            ? `Aucune ${taille === 'grand' ? 'grande' : 'petite'} carte ici (${nbAutreTaille} en ${taille === 'grand' ? 'petit' : 'grand'} format : changez de taille au-dessus).`
+            : `Aucune carte de cette taille dans ce dossier. Touchez « + Ajouter » ou « ✨ Créer » (une image = une carte ${FORMATS[taille].court}).`}
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3">
@@ -313,7 +369,7 @@ export default function CartesVoeux() {
                   ✓ {choisie.n}
                 </span>
               )}
-              <div className="aspect-[2/3] rounded-lg overflow-hidden bg-creme">
+              <div className={`${c.format === 'petit' ? 'aspect-[7/10]' : 'aspect-[2/3]'} rounded-lg overflow-hidden bg-creme`}>
                 {vignettes[c.id] && (
                   <img src={vignettes[c.id]} alt="" loading="lazy" className="w-full h-full object-cover" />
                 )}
@@ -344,7 +400,12 @@ export default function CartesVoeux() {
       )}
 
       {generateur && (
-        <GenerateurCarte dossier={dossierOuvert} onFermer={() => setGenerateur(false)} onAjoute={charger} />
+        <GenerateurCarte
+          dossier={dossierOuvert}
+          formatInitial={taille}
+          onFermer={() => setGenerateur(false)}
+          onAjoute={charger}
+        />
       )}
 
       {panier && (
@@ -404,7 +465,25 @@ function PanierSelection({
   const [erreur, setErreur] = useState<string | null>(null)
   const [occupe, setOccupe] = useState(false)
   const total = selection.reduce((t, x) => t + x.n, 0)
-  const feuilles = Math.ceil(total / 2)
+  const liste = selection.flatMap((x) => {
+    const c = cartes.find((k) => k.id === x.id)
+    return c ? Array.from({ length: x.n }, () => c) : []
+  })
+  const plan = enFeuilles(liste.map((c) => ({ valeur: c, format: c.format ?? 'grand' })))
+  const feuilles = plan.length
+  const vides = plan.reduce((t, f) => t + f.places.filter((p) => !p).length, 0)
+
+  async function pdf() {
+    setOccupe(true)
+    setErreur(null)
+    try {
+      await telechargerPdf(liste, 'selection-cartes')
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : 'PDF impossible')
+    } finally {
+      setOccupe(false)
+    }
+  }
 
   const changer = (id: string, delta: number) =>
     setSelection((sel) => sel.map((x) => (x.id === id ? { ...x, n: Math.max(1, Math.min(50, x.n + delta)) } : x)))
@@ -446,6 +525,7 @@ function PanierSelection({
           const c = cartes.find((k) => k.id === x.id)
           return (
             <div key={x.id} className="flex items-center gap-3 bg-white rounded-xl p-2">
+              {c?.format === 'petit' && <span className="text-[10px] font-semibold text-laiton">7×10</span>}
               {vignettes[x.id] ? (
                 <img src={vignettes[x.id]} alt="" className="w-10 h-14 object-cover rounded" />
               ) : (
@@ -468,8 +548,13 @@ function PanierSelection({
 
         <div className="bg-white rounded-xl p-3 text-sm">
           <b>{total} cartes</b> → <b>{feuilles} feuille{feuilles > 1 ? 's' : ''}</b> A4 cartonnée{feuilles > 1 ? 's' : ''}
-          {total % 2 === 1 && (
-            <p className="text-xs text-corail mt-1">Nombre impair : une place restera vide sur la dernière feuille.</p>
+          {vides > 0 && (
+            <p className="text-xs text-corail mt-1">
+              {vides} place{vides > 1 ? 's' : ''} vide{vides > 1 ? 's' : ''} sur la dernière feuille (2 grandes ou 8 petites par feuille).
+            </p>
+          )}
+          {plan.some((f) => f.format === 'grand') && plan.some((f) => f.format === 'petit') && (
+            <p className="text-xs text-encre/60 mt-1">Grandes et petites cartes sont imprimées sur des feuilles séparées.</p>
           )}
         </div>
 
@@ -481,6 +566,13 @@ function PanierSelection({
           className="w-full bg-havane text-white rounded-xl py-3 font-semibold disabled:opacity-50"
         >
           🖨️ Imprimer {feuilles} feuille{feuilles > 1 ? 's' : ''}
+        </button>
+        <button
+          onClick={pdf}
+          disabled={occupe || !total}
+          className="w-full border border-havane text-havane rounded-xl py-2 font-medium disabled:opacity-50"
+        >
+          📄 Télécharger en PDF
         </button>
         <button onClick={() => setSelection(() => [])} className="w-full text-xs text-corail underline">
           Vider la sélection
@@ -504,8 +596,8 @@ function LigneFile({ job, titre, onChange }: { job: ImpressionCarte; titre: stri
     <div className="flex items-center gap-2 text-sm">
       <span className="flex-1 min-w-0">
         <span className="block truncate">
-          {titre} · {job.cartes?.length ? Math.ceil(job.cartes.length / 2) : job.feuilles} feuille
-          {(job.cartes?.length ? Math.ceil(job.cartes.length / 2) : job.feuilles) > 1 ? 's' : ''}
+          {titre}
+          {job.cartes?.length ? '' : ` · ${job.feuilles} feuille${job.feuilles > 1 ? 's' : ''}`}
         </span>
         <span className="block text-xs text-encre/60">
           {job.statut === 'attente' && (ancienne ? '⏳ En attente… le PC du tabac est-il allumé ?' : '⏳ En attente du PC')}
@@ -545,6 +637,7 @@ function FicheCarte({
   const [titre, setTitre] = useState(carte.titre)
   const [dossierId, setDossierId] = useState(carte.dossier_id ?? '')
   const [edition, setEdition] = useState<{ fond: HTMLImageElement; r: ReglagesTexte } | null>(null)
+  const [fmt, setFmt] = useState<FormatCarte>(carte.format ?? 'grand')
   const [message, setMessage] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [occupe, setOccupe] = useState(false)
@@ -556,11 +649,34 @@ function FicheCarte({
   }, [carte.chemin])
 
   useEffect(() => {
-    if (img && apercu.current) dessinerFeuille(apercu.current, img, 2.5)
-  }, [img])
+    if (img && apercu.current) dessinerFeuille(apercu.current, img, 2.5, fmt)
+  }, [img, fmt])
 
-  const dpi = carte.largeur && carte.hauteur ? resolution(carte.largeur, carte.hauteur) : null
-  const proportions = carte.largeur && carte.hauteur ? Math.max(carte.largeur, carte.hauteur) / Math.min(carte.largeur, carte.hauteur) : 1.5
+  const dpi = carte.largeur && carte.hauteur ? resolution(carte.largeur, carte.hauteur, fmt) : null
+  const proportions = carte.largeur && carte.hauteur ? Math.max(carte.largeur, carte.hauteur) / Math.min(carte.largeur, carte.hauteur) : 1 / ratioFormat(fmt)
+  const parFeuille = FORMATS[fmt].parFeuille
+
+  async function changerFormat(f: FormatCarte) {
+    setFmt(f)
+    const { error } = await supabase.from('cartes_voeux').update({ format: f }).eq('id', carte.id)
+    if (error) setErreur(error.message)
+    onChange()
+  }
+
+  async function pdf() {
+    setOccupe(true)
+    setErreur(null)
+    try {
+      await telechargerPdf(
+        Array.from({ length: feuilles * parFeuille }, () => ({ ...carte, format: fmt })),
+        `${titre}-${feuilles}-feuille${feuilles > 1 ? 's' : ''}`,
+      )
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : 'PDF impossible')
+    } finally {
+      setOccupe(false)
+    }
+  }
 
   async function imprimer() {
     if (!profile) return
@@ -572,7 +688,7 @@ function FicheCarte({
     setOccupe(false)
     if (error) setErreur(error.message)
     else {
-      setMessage(`✅ Envoyé au PC du tabac : ${feuilles} feuille${feuilles > 1 ? 's' : ''} (${feuilles * 2} cartes). Pensez au papier dans le plateau auxiliaire.`)
+      setMessage(`✅ Envoyé au PC du tabac : ${feuilles} feuille${feuilles > 1 ? 's' : ''} (${feuilles * parFeuille} cartes). Pensez au papier dans le plateau auxiliaire.`)
       onChange()
     }
   }
@@ -581,7 +697,7 @@ function FicheCarte({
     if (!img) return
     setOccupe(true)
     try {
-      const blob = await feuilleJpeg(img)
+      const blob = await feuilleJpeg(img, fmt)
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
@@ -623,7 +739,7 @@ function FicheCarte({
     setOccupe(true)
     setErreur(null)
     try {
-      const { blob, w, h } = await exporterCarte(edition.fond, edition.r)
+      const { blob, w, h } = await exporterCarte(edition.fond, edition.r, ratioFormat(fmt))
       const chemin = `${crypto.randomUUID()}.jpg`
       const { error: e1 } = await supabase.storage.from(BUCKET_CARTES).upload(chemin, blob, { contentType: 'image/jpeg' })
       if (e1) throw new Error(e1.message)
@@ -682,7 +798,12 @@ function FicheCarte({
                 Retour
               </button>
             </div>
-            <EditeurTexte img={edition.fond} reglages={edition.r} onChange={(r) => setEdition({ ...edition, r })} />
+            <EditeurTexte
+              img={edition.fond}
+              reglages={edition.r}
+              onChange={(r) => setEdition({ ...edition, r })}
+              ratio={ratioFormat(fmt)}
+            />
             {erreur && <p className="text-sm text-corail">{erreur}</p>}
             <button
               onClick={enregistrerTexte}
@@ -722,14 +843,28 @@ function FicheCarte({
           </select>
         </label>
 
+        <div className="grid grid-cols-2 gap-2">
+          {(['grand', 'petit'] as FormatCarte[]).map((f) => (
+            <button
+              key={f}
+              onClick={() => f !== fmt && changerFormat(f)}
+              className={`rounded-lg border px-2 py-1.5 text-xs ${
+                fmt === f ? 'bg-havane text-white border-havane' : 'bg-white text-havane border-havane/30'
+              }`}
+            >
+              {f === 'grand' ? 'Grande 10 × 15 (2 / feuille)' : 'Petite 7 × 10 (8 / feuille)'}
+            </button>
+          ))}
+        </div>
+
         <canvas ref={apercu} className="w-full bg-white rounded shadow" />
         {!img && !erreur && <p className="text-sm text-encre/60">Préparation de l’aperçu…</p>}
         {dpi !== null && dpi < 200 && (
           <p className="text-xs text-corail">⚠️ Image un peu petite ({dpi} dpi à l’impression) : risque de léger flou.</p>
         )}
-        {Math.abs(proportions - 1.5) > 0.03 && (
+        {Math.abs(proportions - 1 / ratioFormat(fmt)) > 0.04 && (
           <p className="text-xs text-encre/60">
-            L’image n’est pas exactement en 10 × 15 : les bords sont un peu rognés pour remplir la carte.
+            L’image n’est pas exactement aux proportions {FORMATS[fmt].court} : les bords sont un peu rognés pour remplir la carte.
           </p>
         )}
 
@@ -752,7 +887,7 @@ function FicheCarte({
           </div>
         </div>
         <p className="text-xs text-encre/60 -mt-2 text-right">
-          = {feuilles * 2} cartes
+          = {feuilles * parFeuille} cartes
         </p>
 
         {message && <p className="text-sm text-havane">{message}</p>}
@@ -764,6 +899,14 @@ function FicheCarte({
           className="w-full bg-havane text-white rounded-xl py-3 font-semibold disabled:opacity-50"
         >
           🖨️ Imprimer
+        </button>
+
+        <button
+          onClick={pdf}
+          disabled={occupe}
+          className="w-full border border-havane text-havane rounded-xl py-2 font-medium disabled:opacity-50"
+        >
+          📄 Télécharger en PDF ({feuilles} feuille{feuilles > 1 ? 's' : ''})
         </button>
 
         <button

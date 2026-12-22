@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { feuilleJpeg, telechargerCarte, type ImpressionCarte } from '../lib/cartesVoeux'
+import { FORMATS, enFeuilles, feuilleJpeg, telechargerCarte, type FormatCarte, type ImpressionCarte } from '../lib/cartesVoeux'
 
 type Journal = { quand: string; texte: string }
 const CLE_ACTIF = 'cd_poste_impression_actif'
@@ -85,10 +85,24 @@ export default function PosteImpression() {
     if (!pris?.length) return true
 
     const ids = job.cartes?.length ? job.cartes : job.carte_id ? [job.carte_id] : []
-    const { data: infos } = await supabase.from('cartes_voeux').select('id, titre, chemin').in('id', [...new Set(ids)])
-    const parId = new Map((infos ?? []).map((c) => [c.id as string, c as { id: string; titre: string; chemin: string }]))
+    const { data: infos } = await supabase
+      .from('cartes_voeux')
+      .select('id, titre, chemin, format')
+      .in('id', [...new Set(ids)])
+    const parId = new Map(
+      (infos ?? []).map((c) => [c.id as string, c as { id: string; titre: string; chemin: string; format: FormatCarte }]),
+    )
     const multiple = !!job.cartes?.length
-    const nbFeuilles = multiple ? Math.ceil(ids.length / 2) : job.feuilles
+    // Feuilles à imprimer : sélection → les cartes à la suite (2 grandes ou 8 petites par feuille) ;
+    // une seule carte → `feuilles` feuilles remplies de cette carte.
+    const formatDe = (id: string): FormatCarte => parId.get(id)?.format ?? 'grand'
+    const feuilles = multiple
+      ? enFeuilles(ids.map((id) => ({ valeur: id, format: formatDe(id) })))
+      : Array.from({ length: job.feuilles }, () => ({
+          format: formatDe(ids[0]),
+          places: Array.from({ length: FORMATS[formatDe(ids[0])].parFeuille }, () => ids[0] as string | null),
+        }))
+    const nbFeuilles = feuilles.length
     const nom = multiple ? `Sélection de ${ids.length} cartes` : parId.get(ids[0])?.titre ?? 'Carte'
     const libelle = `${nom} — ${nbFeuilles} feuille${nbFeuilles > 1 ? 's' : ''}`
     setEnCours(libelle)
@@ -101,14 +115,21 @@ export default function PosteImpression() {
         if (!c) throw new Error('Une des cartes a été supprimée')
         images.set(id, await telechargerCarte(c.chemin))
       }
-      if (multiple) {
-        for (let i = 0; i < ids.length; i += 2) {
-          const blob = await feuilleJpeg([images.get(ids[i])!, ids[i + 1] ? images.get(ids[i + 1])! : null])
-          urls.push(URL.createObjectURL(blob))
+      // Feuilles identiques (une seule carte) : une seule image JPEG réutilisée.
+      const deja = new Map<string, string>()
+      for (const f of feuilles) {
+        const cle = f.format + '|' + f.places.join(',')
+        let url = deja.get(cle)
+        if (!url) {
+          url = URL.createObjectURL(
+            await feuilleJpeg(
+              f.places.map((id) => (id ? images.get(id)! : null)),
+              f.format,
+            ),
+          )
+          deja.set(cle, url)
         }
-      } else {
-        const url = URL.createObjectURL(await feuilleJpeg(images.get(ids[0])!))
-        for (let i = 0; i < job.feuilles; i++) urls.push(url)
+        urls.push(url)
       }
       await imprimerFeuilles(urls)
       await supabase

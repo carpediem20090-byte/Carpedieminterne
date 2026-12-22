@@ -49,10 +49,13 @@ Deno.serve(async (req) => {
 
   let prompt = ''
   let qualite: keyof typeof MODELES = 'standard'
+  // grande carte 10 × 15 (2:3) ou petite carte cadeau 7 × 10 (0,7) ; dimensions multiples de 16
+  let taille: [number, number] = [1280, 1920]
   try {
     const corps = await req.json()
     prompt = String(corps.prompt ?? '').trim()
     if (corps.qualite === 'haute') qualite = 'haute'
+    if (corps.format === 'petit') taille = [1120, 1600]
   } catch {
     /* corps invalide */
   }
@@ -60,8 +63,8 @@ Deno.serve(async (req) => {
 
   const form = new FormData()
   form.append('prompt', prompt)
-  form.append('width', '1280')
-  form.append('height', '1920')
+  form.append('width', String(taille[0]))
+  form.append('height', String(taille[1]))
   form.append('seed', String(Math.floor(Math.random() * 2_000_000_000)))
 
   const rep = await fetch(`https://api.cloudflare.com/client/v4/accounts/${compte}/ai/run/${MODELES[qualite]}`, {
