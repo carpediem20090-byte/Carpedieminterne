@@ -49,13 +49,13 @@ Deno.serve(async (req) => {
 
   let prompt = ''
   let qualite: keyof typeof MODELES = 'standard'
-  // grande carte 10 × 15 (2:3) ou petite carte cadeau 7 × 10 (0,7) ; dimensions multiples de 16
+  // grande carte 10 × 15 (2:3, debout) ou petite carte de pub 10 × 7 (couchée) ; dimensions multiples de 16
   let taille: [number, number] = [1280, 1920]
   try {
     const corps = await req.json()
     prompt = String(corps.prompt ?? '').trim()
     if (corps.qualite === 'haute') qualite = 'haute'
-    if (corps.format === 'petit') taille = [1120, 1600]
+    if (corps.format === 'petit') taille = [1600, 1120]
   } catch {
     /* corps invalide */
   }

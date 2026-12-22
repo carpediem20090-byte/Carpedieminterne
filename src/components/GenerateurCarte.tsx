@@ -4,6 +4,7 @@
 
 import { useState } from 'react'
 import { EditeurTexte, exporterCarte, reglagesParDefaut, type ReglagesTexte } from './EditeurTexteCarte'
+import { EditeurPub, exporterPub, pubParDefaut, TEXTES_PUB, type ReglagesPub } from './EditeurPubCarte'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import { BUCKET_CARTES, FORMATS, chargerImageDepuis, ratioFormat, type DossierCartes, type FormatCarte } from '../lib/cartesVoeux'
@@ -213,6 +214,8 @@ export default function GenerateurCarte({
   const [styleTire, setStyleTire] = useState<string | null>(null)
   const [hauteQualite, setHauteQualite] = useState(false)
   const [reglages, setReglages] = useState<ReglagesTexte>(() => reglagesParDefaut(occasionPour(dossier).texte))
+  // Petite carte de pub (cadeaux) : bloc « Tabac • Presse • Concept Store / Carpe Diem / … / adresse »
+  const [pub, setPub] = useState<ReglagesPub>(() => pubParDefaut(occasionPour(dossier).cle))
   const [img, setImg] = useState<HTMLImageElement | null>(null)
   const [fond, setFond] = useState<Blob | null>(null)
   const [travail, setTravail] = useState<string | null>(null)
@@ -222,6 +225,7 @@ export default function GenerateurCarte({
     setOccasion(o)
     setSujet(autreSujet(o))
     setReglages((r) => ({ ...r, texte: o.texte }))
+    setPub((p) => ({ ...p, ...(TEXTES_PUB[o.cle] ?? TEXTES_PUB.autre) }))
   }
 
   async function generer() {
@@ -234,11 +238,13 @@ export default function GenerateurCarte({
       `${occasion.ambiance}.`,
       idee.trim() ? `Main subject: ${idee.trim()}.` : `Main subject: ${sujet[1]}.`,
       `Style: ${st.prompt}. ${auHasard(PALETTES)}, ${auHasard(CADRAGES)}, ${auHasard(LUMIERES)}.`,
-      `${
-        format === 'petit'
-          ? 'Small vertical gift tag card, bold simple composition that reads well at small size'
-          : 'Vertical portrait greeting card, beautiful balanced composition'
-      }, keep a calm, softly blurred empty area in the ${zone} third of the image for a title.`,
+      format === 'petit'
+        ? `Small horizontal landscape advertising card for gift wrapping. Decorative elements only along the edges and corners, mostly on the ${
+            pub.x < 0.45 ? 'right' : pub.x > 0.55 ? 'left' : 'left and right'
+          } side; a large calm, plain, softly lit empty area on the ${
+            pub.x < 0.45 ? 'left two thirds' : pub.x > 0.55 ? 'right two thirds' : 'center'
+          } of the card to hold text.`
+        : `Vertical portrait greeting card, beautiful balanced composition, keep a calm, softly blurred empty area in the ${zone} third of the image for a title.`,
       'Absolutely no text, no letters, no words, no numbers, no watermark, no signature.',
     ]
       .filter(Boolean)
@@ -275,7 +281,7 @@ export default function GenerateurCarte({
     setTravail('Enregistrement de la carte…')
     setErreur(null)
     try {
-      const { blob, w, h } = await exporterCarte(img, reglages, ratioFormat(format))
+      const { blob, w, h } = format === 'petit' ? await exporterPub(img, pub) : await exporterCarte(img, reglages, ratioFormat(format))
       const id = crypto.randomUUID()
       const chemin = `${id}.jpg`
       const fond_chemin = `${id}-fond.${fond.type === 'image/png' ? 'png' : 'jpg'}`
@@ -285,12 +291,13 @@ export default function GenerateurCarte({
       if (e0) throw new Error(e0.message)
       const { error: e1 } = await supabase.storage.from(BUCKET_CARTES).upload(chemin, blob, { contentType: 'image/jpeg' })
       if (e1) throw new Error(e1.message)
-      const titre = (reglages.texte.replace(/\s*\n\s*/g, ' ').trim() || occasion.nom).slice(0, 60) + ` · ${style.nom}`
+      const texte = format === 'petit' ? pub.message : reglages.texte
+      const titre = (texte.replace(/\s*\n\s*/g, ' ').trim() || occasion.nom).slice(0, 60) + ` · ${format === 'petit' ? 'pub ' : ''}${style.nom}`
       const { error: e2 } = await supabase.from('cartes_voeux').insert({
         titre: titre.slice(0, 80),
         chemin,
         fond_chemin,
-        reglages,
+        reglages: format === 'petit' ? pub : reglages,
         format,
         largeur: w,
         hauteur: h,
@@ -340,7 +347,7 @@ export default function GenerateurCarte({
                   format === f ? 'bg-havane text-white border-havane' : 'bg-white text-havane border-havane/30'
                 }`}
               >
-                <b>{f === 'grand' ? 'Grande carte' : 'Petite carte cadeau'}</b>
+                <b>{f === 'grand' ? 'Grande carte' : 'Petite carte de pub (cadeaux)'}</b>
                 <span className="block text-xs opacity-80">
                   {FORMATS[f].court} cm · {FORMATS[f].parFeuille} par feuille
                 </span>
@@ -417,7 +424,11 @@ export default function GenerateurCarte({
 
         {img && (
           <>
-            <EditeurTexte img={img} reglages={reglages} onChange={setReglages} ratio={ratioFormat(format)} />
+            {format === 'petit' ? (
+              <EditeurPub img={img} reglages={pub} onChange={setPub} />
+            ) : (
+              <EditeurTexte img={img} reglages={reglages} onChange={setReglages} ratio={ratioFormat(format)} />
+            )}
 
             <button
               onClick={garder}

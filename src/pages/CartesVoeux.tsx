@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import GenerateurCarte from '../components/GenerateurCarte'
 import { EditeurTexte, exporterCarte, reglagesParDefaut, type ReglagesTexte } from '../components/EditeurTexteCarte'
+import { EditeurPub, estPub, exporterPub, pubParDefaut, type ReglagesPub } from '../components/EditeurPubCarte'
 import {
   BUCKET_CARTES,
   FORMATS,
@@ -229,7 +230,7 @@ export default function CartesVoeux() {
         <div>
           <h1 className="text-lg font-semibold text-havane">💌 Cartes</h1>
           <p className="text-sm text-encre/60">
-            Choisissez un dossier, puis une carte : grandes cartes 10 × 15 (2 par feuille) ou petites cartes cadeau 7 × 10 (8 par feuille).
+            Choisissez un dossier, puis une carte : grandes cartes 10 × 15 (2 par feuille) ou petites cartes de pub pour les cadeaux (8 par feuille).
           </p>
         </div>
       ) : (
@@ -252,7 +253,7 @@ export default function CartesVoeux() {
                   taille === f ? 'bg-havane text-white border-havane' : 'bg-white text-havane border-havane/30'
                 }`}
               >
-                {f === 'grand' ? 'Grandes 10 × 15' : 'Petites cadeau 7 × 10'}
+                {f === 'grand' ? 'Grandes cartes 10 × 15' : 'Petites cartes pub (cadeaux)'}
               </button>
             ))}
           </div>
@@ -369,7 +370,7 @@ export default function CartesVoeux() {
                   ✓ {choisie.n}
                 </span>
               )}
-              <div className={`${c.format === 'petit' ? 'aspect-[7/10]' : 'aspect-[2/3]'} rounded-lg overflow-hidden bg-creme`}>
+              <div className={`${c.format === 'petit' ? 'aspect-[10/7]' : 'aspect-[2/3]'} rounded-lg overflow-hidden bg-creme`}>
                 {vignettes[c.id] && (
                   <img src={vignettes[c.id]} alt="" loading="lazy" className="w-full h-full object-cover" />
                 )}
@@ -636,7 +637,7 @@ function FicheCarte({
   const [feuilles, setFeuilles] = useState(1)
   const [titre, setTitre] = useState(carte.titre)
   const [dossierId, setDossierId] = useState(carte.dossier_id ?? '')
-  const [edition, setEdition] = useState<{ fond: HTMLImageElement; r: ReglagesTexte } | null>(null)
+  const [edition, setEdition] = useState<{ fond: HTMLImageElement; r: ReglagesTexte | ReglagesPub } | null>(null)
   const [fmt, setFmt] = useState<FormatCarte>(carte.format ?? 'grand')
   const [message, setMessage] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
@@ -726,7 +727,15 @@ function FicheCarte({
     setErreur(null)
     try {
       const fond = carte.fond_chemin ? await telechargerCarte(carte.fond_chemin) : img ?? (await telechargerCarte(carte.chemin))
-      setEdition({ fond, r: carte.reglages ?? { ...reglagesParDefaut(''), signature: 'aucune', sigVisible: false } })
+      const r =
+        fmt === 'petit'
+          ? estPub(carte.reglages)
+            ? carte.reglages
+            : pubParDefaut('fetes')
+          : carte.reglages && !estPub(carte.reglages)
+            ? carte.reglages
+            : { ...reglagesParDefaut(''), signature: 'aucune' as const, sigVisible: false }
+      setEdition({ fond, r })
     } catch (e) {
       setErreur(e instanceof Error ? e.message : 'Image introuvable')
     } finally {
@@ -739,7 +748,9 @@ function FicheCarte({
     setOccupe(true)
     setErreur(null)
     try {
-      const { blob, w, h } = await exporterCarte(edition.fond, edition.r, ratioFormat(fmt))
+      const { blob, w, h } = estPub(edition.r)
+        ? await exporterPub(edition.fond, edition.r)
+        : await exporterCarte(edition.fond, edition.r, ratioFormat(fmt))
       const chemin = `${crypto.randomUUID()}.jpg`
       const { error: e1 } = await supabase.storage.from(BUCKET_CARTES).upload(chemin, blob, { contentType: 'image/jpeg' })
       if (e1) throw new Error(e1.message)
@@ -798,12 +809,16 @@ function FicheCarte({
                 Retour
               </button>
             </div>
-            <EditeurTexte
-              img={edition.fond}
-              reglages={edition.r}
-              onChange={(r) => setEdition({ ...edition, r })}
-              ratio={ratioFormat(fmt)}
-            />
+            {estPub(edition.r) ? (
+              <EditeurPub img={edition.fond} reglages={edition.r} onChange={(r) => setEdition({ ...edition, r })} />
+            ) : (
+              <EditeurTexte
+                img={edition.fond}
+                reglages={edition.r}
+                onChange={(r) => setEdition({ ...edition, r })}
+                ratio={ratioFormat(fmt)}
+              />
+            )}
             {erreur && <p className="text-sm text-corail">{erreur}</p>}
             <button
               onClick={enregistrerTexte}
@@ -852,7 +867,7 @@ function FicheCarte({
                 fmt === f ? 'bg-havane text-white border-havane' : 'bg-white text-havane border-havane/30'
               }`}
             >
-              {f === 'grand' ? 'Grande 10 × 15 (2 / feuille)' : 'Petite 7 × 10 (8 / feuille)'}
+              {f === 'grand' ? 'Grande 10 × 15 (2 / feuille)' : 'Petite pub 10 × 7 (8 / feuille)'}
             </button>
           ))}
         </div>
