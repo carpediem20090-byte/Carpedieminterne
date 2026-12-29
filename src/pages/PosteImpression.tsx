@@ -6,7 +6,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { FORMATS, enFeuilles, feuilleJpeg, telechargerCarte, type FormatCarte, type ImpressionCarte } from '../lib/cartesVoeux'
+import { BUCKET_CARTES, FORMATS, enFeuilles, feuilleJpeg, telechargerCarte, type FormatCarte, type ImpressionCarte } from '../lib/cartesVoeux'
 
 type Journal = { quand: string; texte: string }
 const CLE_ACTIF = 'cd_poste_impression_actif'
@@ -83,6 +83,40 @@ export default function PosteImpression() {
       .eq('statut', 'attente')
       .select('id')
     if (!pris?.length) return true
+
+    // Document quelconque (PDF / image) : pages déjà prêtes en A4 paysage, imprimées telles quelles.
+    if (job.document_chemins?.length) {
+      const nomDoc = job.document_nom ?? 'Document'
+      const libelleDoc = `${nomDoc} — ${job.feuilles} exemplaire${job.feuilles > 1 ? 's' : ''}`
+      setEnCours(libelleDoc)
+      const urlsDoc: string[] = []
+      try {
+        const pagesDoc: string[] = []
+        for (const chemin of job.document_chemins) {
+          const { data, error } = await supabase.storage.from(BUCKET_CARTES).download(chemin)
+          if (error || !data) throw new Error('Document introuvable')
+          pagesDoc.push(URL.createObjectURL(data))
+        }
+        urlsDoc.push(...pagesDoc)
+        const toutes: string[] = []
+        for (let n = 0; n < job.feuilles; n++) toutes.push(...pagesDoc)
+        await imprimerFeuilles(toutes)
+        await supabase
+          .from('cartes_impressions')
+          .update({ statut: 'imprimee', imprimee_le: new Date().toISOString() })
+          .eq('id', job.id)
+        await supabase.storage.from(BUCKET_CARTES).remove(job.document_chemins)
+        noter(`✅ ${libelleDoc}`)
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : 'Erreur'
+        await supabase.from('cartes_impressions').update({ statut: 'erreur', erreur: msg }).eq('id', job.id)
+        noter(`⚠️ ${nomDoc} — ${msg}`)
+      } finally {
+        setEnCours(null)
+        setTimeout(() => urlsDoc.forEach((u) => URL.revokeObjectURL(u)), 90_000)
+      }
+      return true
+    }
 
     const ids = job.cartes?.length ? job.cartes : job.carte_id ? [job.carte_id] : []
     const { data: infos } = await supabase

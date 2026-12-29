@@ -46,6 +46,8 @@ export type ImpressionCarte = {
   id: string
   carte_id: string | null
   cartes: string[] | null
+  document_chemins: string[] | null
+  document_nom: string | null
   feuilles: number
   statut: 'attente' | 'en_cours' | 'imprimee' | 'erreur' | 'annulee'
   erreur: string | null

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import { useAuth } from '../contexts/AuthContext'
 import GenerateurCarte from '../components/GenerateurCarte'
+import { documentEnPages } from '../lib/documentCarton'
 import { EditeurTexte, exporterCarte, reglagesParDefaut, type ReglagesTexte } from '../components/EditeurTexteCarte'
 import { EditeurPub, estPub, exporterPub, pubParDefaut, type ReglagesPub } from '../components/EditeurPubCarte'
 import {
@@ -82,6 +83,7 @@ export default function CartesVoeux() {
   const [selection, setSelection] = useState<{ id: string; n: number }[]>([])
   const [panier, setPanier] = useState(false)
   const [generateur, setGenerateur] = useState(false)
+  const [docCarton, setDocCarton] = useState(false)
   // Taille affichée dans un dossier, et taille des cartes ajoutées / créées
   const [taille, setTaille] = useState<FormatCarte>('grand')
 
@@ -188,7 +190,9 @@ export default function CartesVoeux() {
   }
 
   const titreDe = (j: ImpressionCarte) =>
-    j.cartes?.length
+    j.document_chemins?.length
+      ? `📄 ${j.document_nom ?? 'Document'}`
+      : j.cartes?.length
       ? `Sélection de ${j.cartes.length} cartes`
       : cartes.find((c) => c.id === j.carte_id)?.titre ?? 'Carte'
 
@@ -232,6 +236,12 @@ export default function CartesVoeux() {
           <p className="text-sm text-encre/60">
             Choisissez un dossier, puis une carte : grandes cartes 10 × 15 (2 par feuille) ou petites cartes de pub pour les cadeaux (8 par feuille).
           </p>
+          <button
+            onClick={() => setDocCarton(true)}
+            className="mt-3 w-full text-sm font-medium rounded-lg px-3 py-2 border border-havane text-havane bg-white"
+          >
+            🖨️ Imprimer un document sur carton (PDF, image…)
+          </button>
         </div>
       ) : (
         <div className="space-y-2">
@@ -409,6 +419,16 @@ export default function CartesVoeux() {
         />
       )}
 
+      {docCarton && (
+        <ImprimerDocument
+          onFermer={() => setDocCarton(false)}
+          onEnvoye={() => {
+            setDocCarton(false)
+            chargerFile()
+          }}
+        />
+      )}
+
       {panier && (
         <PanierSelection
           selection={selection}
@@ -443,6 +463,127 @@ export default function CartesVoeux() {
           }}
         />
       )}
+    </div>
+  )
+}
+
+/** Un document quelconque (bon cadeau, invitation…) imprimé tel quel sur le carton, par le poste du PC. */
+function ImprimerDocument({ onFermer, onEnvoye }: { onFermer: () => void; onEnvoye: () => void }) {
+  const { profile } = useAuth()
+  const [fichier, setFichier] = useState<File | null>(null)
+  const [pages, setPages] = useState<Blob[]>([])
+  const [apercu, setApercu] = useState<string | null>(null)
+  const [copies, setCopies] = useState(1)
+  const [travail, setTravail] = useState<string | null>(null)
+  const [erreur, setErreur] = useState<string | null>(null)
+
+  useEffect(() => () => {
+    if (apercu) URL.revokeObjectURL(apercu)
+  }, [apercu])
+
+  async function choisir(f: File | undefined) {
+    if (!f) return
+    setErreur(null)
+    setFichier(f)
+    setPages([])
+    setTravail('Préparation du document…')
+    try {
+      const p = await documentEnPages(f)
+      setPages(p)
+      setApercu(URL.createObjectURL(p[0]))
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : 'Document illisible')
+      setFichier(null)
+    } finally {
+      setTravail(null)
+    }
+  }
+
+  async function imprimer() {
+    if (!profile || !fichier || !pages.length) return
+    setErreur(null)
+    setTravail('Envoi au PC du tabac…')
+    try {
+      const base = `documents/${crypto.randomUUID()}`
+      const chemins: string[] = []
+      for (let i = 0; i < pages.length; i++) {
+        const chemin = `${base}-${i + 1}.jpg`
+        const { error } = await supabase.storage.from(BUCKET_CARTES).upload(chemin, pages[i], { contentType: 'image/jpeg' })
+        if (error) throw new Error(error.message)
+        chemins.push(chemin)
+      }
+      const { error } = await supabase.from('cartes_impressions').insert({
+        document_chemins: chemins,
+        document_nom: fichier.name.replace(/\.[^.]+$/, '').slice(0, 80),
+        feuilles: copies,
+        demande_par: profile.id,
+      })
+      if (error) throw new Error(error.message)
+      onEnvoye()
+    } catch (e) {
+      setErreur(e instanceof Error ? e.message : 'Envoi impossible')
+    } finally {
+      setTravail(null)
+    }
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-end sm:items-center justify-center" onClick={onFermer}>
+      <div
+        className="bg-creme w-full sm:max-w-md max-h-[92vh] overflow-y-auto rounded-t-2xl sm:rounded-2xl p-4 space-y-3"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold text-havane text-lg">🖨️ Document sur carton</h2>
+          <button onClick={onFermer} className="text-2xl leading-none text-encre/50 px-2" aria-label="Fermer">
+            ×
+          </button>
+        </div>
+        <p className="text-xs text-encre/60">
+          Un PDF ou une image (bon cadeau, invitation…) imprimé tel quel, en A4, sur le carton du plateau auxiliaire.
+        </p>
+        <label className="block border-2 border-dashed border-havane/30 rounded-xl p-3 text-sm text-center cursor-pointer bg-white">
+          {fichier ? `📄 ${fichier.name}` : 'Toucher pour choisir le fichier (PDF, JPG, PNG)'}
+          <input
+            type="file"
+            accept="application/pdf,image/*"
+            className="hidden"
+            onChange={(e) => {
+              choisir(e.target.files?.[0])
+              e.target.value = ''
+            }}
+          />
+        </label>
+        {apercu && <img src={apercu} alt="" className="w-full rounded shadow bg-white" />}
+        {pages.length > 1 && <p className="text-xs text-encre/60">{pages.length} pages (aperçu de la 1re).</p>}
+
+        {pages.length > 0 && (
+          <div className="flex items-center justify-between bg-white rounded-xl p-3">
+            <span className="text-sm font-medium">Exemplaires</span>
+            <div className="flex items-center gap-3">
+              <button onClick={() => setCopies((c) => Math.max(1, c - 1))} className="w-10 h-10 rounded-full bg-creme text-xl font-semibold text-havane">
+                −
+              </button>
+              <span className="w-8 text-center text-lg font-semibold">{copies}</span>
+              <button onClick={() => setCopies((c) => Math.min(20, c + 1))} className="w-10 h-10 rounded-full bg-creme text-xl font-semibold text-havane">
+                +
+              </button>
+            </div>
+          </div>
+        )}
+
+        {travail && <p className="text-sm text-havane">{travail}</p>}
+        {erreur && <p className="text-sm text-corail">{erreur}</p>}
+
+        <button
+          onClick={imprimer}
+          disabled={!pages.length || !!travail}
+          className="w-full bg-havane text-white rounded-xl py-3 font-semibold disabled:opacity-50"
+        >
+          🖨️ Imprimer sur carton
+        </button>
+        <p className="text-xs text-encre/50 text-center">Pensez à mettre le carton dans le plateau auxiliaire de la Sharp.</p>
+      </div>
     </div>
   )
 }
@@ -598,7 +739,11 @@ function LigneFile({ job, titre, onChange }: { job: ImpressionCarte; titre: stri
       <span className="flex-1 min-w-0">
         <span className="block truncate">
           {titre}
-          {job.cartes?.length ? '' : ` · ${job.feuilles} feuille${job.feuilles > 1 ? 's' : ''}`}
+          {job.cartes?.length
+            ? ''
+            : job.document_chemins?.length
+              ? ` · ${job.feuilles} exemplaire${job.feuilles > 1 ? 's' : ''}`
+              : ` · ${job.feuilles} feuille${job.feuilles > 1 ? 's' : ''}`}
         </span>
         <span className="block text-xs text-encre/60">
           {job.statut === 'attente' && (ancienne ? '⏳ En attente… le PC du tabac est-il allumé ?' : '⏳ En attente du PC')}
