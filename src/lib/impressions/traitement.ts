@@ -100,6 +100,25 @@ function saturationMoyenne(img: Img): number {
   return s / n
 }
 
+/**
+ * Part des pixels de vraie couleur (écart net entre les canaux, pas un gris ni
+ * un noir). Les bords noirs ne comptent pas : ils n'ont pas de couleur.
+ */
+function partColoree(img: Img): number {
+  const d = img.data
+  const n = img.width * img.height
+  let c = 0
+  for (let i = 0; i < n; i++) {
+    const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]
+    const max = Math.max(r, g, b), min = Math.min(r, g, b)
+    if (max - min > 45 && max > 60) c++
+  }
+  return c / n
+}
+
+/** Au-delà de 3 % de pixels colorés, l'image est gardée en couleur. */
+const SEUIL_COULEUR = 0.03
+
 /** Part des pixels très clairs ou très foncés (un texte est « bicolore »). */
 function partBicolore(img: Img): number {
   const g = niveauxDeGris(img)
@@ -518,7 +537,10 @@ export function traiterImg(
   const apercu = reduire(travail, 300)
   const sat = saturationMoyenne(apercu)
   const bico = partBicolore(apercu)
-  const estDocument = feuille || sat < 0.12 || bico > 0.6
+  // Une image avec de vraies couleurs reste en couleur (avant : des bords noirs
+  // faisaient baisser la saturation moyenne et l'image partait en noir et blanc).
+  const enCouleur = partColoree(apercu) > SEUIL_COULEUR
+  const estDocument = !enCouleur && (feuille || sat < 0.12 || bico > 0.6)
   const analyse: Analyse = {
     capture: options.capture,
     feuille,

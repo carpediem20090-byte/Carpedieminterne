@@ -368,3 +368,4 @@ Relève · Colis clients (point relais : Mondial Relay, Chronopost, La Poste, DH
   Règles d'accès déjà en place : le client voit/modifie les siennes, les admins lisent tout.
 - Appli interne : la fiche client (page Clients) montre « 📝 Son journal de dégustation » + les photos de cartes du client.
   shop_client_file renvoie journal + photos ; collection-relais v8 signe les liens des photos (1 h).
+- **Couleur gardée (30 déc.)** : une image couleur avec des bords noirs partait en « Noir et blanc » (les bords noirs faisaient baisser la saturation moyenne). `traiterImg` : au-delà de 3 % de pixels vraiment colorés (`partColoree`, `SEUIL_COULEUR`), mode conseillé = couleur ; les bords sont toujours coupés. Une lettre N&B avec un petit logo reste en N&B.
