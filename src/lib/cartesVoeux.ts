@@ -40,6 +40,7 @@ export type DossierCartes = {
   nom: string
   icone: string
   ordre: number
+  parent_id: string | null // sous-dossier (ex. Anniversaire › Enfant), un seul niveau
 }
 
 export type ImpressionCarte = {

@@ -258,30 +258,38 @@ function themeDeSaison(): Theme {
   return auHasard(THEMES.filter((t) => t.mois?.includes(m)))
 }
 
-function occasionPour(dossier: DossierCartes | null): Occasion {
-  const nom = (dossier?.nom ?? '').toLowerCase()
+function occasionPour(dossier: DossierCartes | null, nomFamille?: string): Occasion {
+  const nom = (nomFamille ?? dossier?.nom ?? '').toLowerCase()
   return OCCASIONS.find((o) => o.mots.some((m) => nom.includes(m))) ?? OCCASIONS[OCCASIONS.length - 1]
 }
 
 export default function GenerateurCarte({
   dossier,
+  nomFamille,
   formatInitial = 'grand',
   onFermer,
   onAjoute,
 }: {
   dossier: DossierCartes | null
+  /** Pour un sous-dossier : « Anniversaire Enfant » (sert à deviner l'occasion et le thème) */
+  nomFamille?: string
   formatInitial?: FormatCarte
   onFermer: () => void
   onAjoute: () => void
 }) {
   const [format, setFormat] = useState<FormatCarte>(formatInitial)
   const { profile } = useAuth()
-  const [occasion, setOccasion] = useState<Occasion>(() => occasionPour(dossier))
+  const [occasion, setOccasion] = useState<Occasion>(() => occasionPour(dossier, nomFamille))
   const [style, setStyle] = useState(STYLES[0])
   const [idee, setIdee] = useState('')
-  const [sujet, setSujet] = useState<Sujet>(() => autreSujet(occasionPour(dossier)))
+  const [sujet, setSujet] = useState<Sujet>(() =>
+    /enfant|kid|bébé|bebe/i.test(nomFamille ?? dossier?.nom ?? '')
+      ? autreSujetDans(THEMES.find((t) => t.cle === 'enfants')!.sujets)
+      : autreSujet(occasionPour(dossier, nomFamille)),
+  )
   // Thème : 'aucun' = sujets de l'occasion ; 'saison' = thème du mois ; 'perso' = thème écrit à la main
-  const [themeCle, setThemeCle] = useState<string>('aucun')
+  // Un sous-dossier « Enfant » part directement sur le thème enfants
+  const [themeCle, setThemeCle] = useState<string>(() => (/enfant|kid|bébé|bebe/i.test(nomFamille ?? dossier?.nom ?? '') ? 'enfants' : 'aucun'))
   const [themeSaison, setThemeSaison] = useState<Theme>(() => themeDeSaison())
   const [themePerso, setThemePerso] = useState('')
   const theme: Theme | null =
@@ -295,9 +303,9 @@ export default function GenerateurCarte({
   }
   const [styleTire, setStyleTire] = useState<string | null>(null)
   const [hauteQualite, setHauteQualite] = useState(false)
-  const [reglages, setReglages] = useState<ReglagesTexte>(() => reglagesParDefaut(occasionPour(dossier).texte))
+  const [reglages, setReglages] = useState<ReglagesTexte>(() => reglagesParDefaut(occasionPour(dossier, nomFamille).texte))
   // Petite carte de pub (cadeaux) : bloc « Tabac • Presse • Concept Store / Carpe Diem / … / adresse »
-  const [pub, setPub] = useState<ReglagesPub>(() => pubParDefaut(occasionPour(dossier).cle))
+  const [pub, setPub] = useState<ReglagesPub>(() => pubParDefaut(occasionPour(dossier, nomFamille).cle))
   const [img, setImg] = useState<HTMLImageElement | null>(null)
   const [fond, setFond] = useState<Blob | null>(null)
   const [travail, setTravail] = useState<string | null>(null)

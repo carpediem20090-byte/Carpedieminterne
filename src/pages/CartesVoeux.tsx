@@ -155,13 +155,15 @@ export default function CartesVoeux() {
     charger()
   }
 
-  async function nouveauDossier() {
-    const nom = prompt('Nom du nouveau dossier (ex. : Fête des mères)')?.trim()
+  async function nouveauDossier(parent?: DossierCartes) {
+    const nom = prompt(
+      parent ? `Nom du sous-dossier dans « ${parent.nom} » (ex. : Enfant, Adulte)` : 'Nom du nouveau dossier (ex. : Fête des mères)',
+    )?.trim()
     if (!nom) return
-    const icone = prompt('Un emoji pour ce dossier ? (facultatif)', '📁')?.trim() || '📁'
+    const icone = prompt('Un emoji pour ce dossier ? (facultatif)', parent ? parent.icone : '📁')?.trim() || '📁'
     const { data, error } = await supabase
       .from('cartes_dossiers')
-      .insert({ nom: nom.slice(0, 40), icone: icone.slice(0, 8) })
+      .insert({ nom: nom.slice(0, 40), icone: icone.slice(0, 8), parent_id: parent?.id ?? null })
       .select('id')
       .single()
     if (error) setErreur(error.message.includes('duplicate') ? 'Ce dossier existe déjà.' : error.message)
@@ -181,11 +183,17 @@ export default function CartesVoeux() {
   }
 
   async function supprimerDossier(d: DossierCartes) {
-    const n = cartes.filter((c) => c.dossier_id === d.id).length
-    if (!confirm(n ? `Supprimer le dossier « ${d.nom} » ? Ses ${n} carte(s) seront gardées, rangées dans « Sans dossier ».` : `Supprimer le dossier « ${d.nom} » ?`)) return
+    const ids = [d.id, ...dossiers.filter((x) => x.parent_id === d.id).map((x) => x.id)]
+    const nSous = ids.length - 1
+    const n = cartes.filter((c) => c.dossier_id && ids.includes(c.dossier_id)).length
+    const details = [
+      nSous ? `ses ${nSous} sous-dossier${nSous > 1 ? 's' : ''} aussi` : '',
+      n ? `ses ${n} carte(s) seront gardées, rangées dans « Sans dossier »` : '',
+    ].filter(Boolean)
+    if (!confirm(`Supprimer le dossier « ${d.nom} » ?${details.length ? ' (' + details.join(' ; ') + ')' : ''}`)) return
     const { error } = await supabase.from('cartes_dossiers').delete().eq('id', d.id)
     if (error) setErreur(error.message)
-    setVue(null)
+    setVue(d.parent_id ?? null)
     charger()
   }
 
@@ -208,6 +216,11 @@ export default function CartesVoeux() {
   ).length
   const sansDossier = cartes.filter((c) => !c.dossier_id || !dossiers.some((d) => d.id === c.dossier_id))
   const dossierOuvert = vue && vue !== SANS ? dossiers.find((d) => d.id === vue) ?? null : null
+  const parentOuvert = dossierOuvert?.parent_id ? dossiers.find((d) => d.id === dossierOuvert.parent_id) ?? null : null
+  const sousDossiers = dossierOuvert && !dossierOuvert.parent_id ? dossiers.filter((d) => d.parent_id === dossierOuvert.id) : []
+  const racines = dossiers.filter((d) => !d.parent_id)
+  /** Le dossier et ses sous-dossiers (pour compter les cartes d'une famille entière). */
+  const famille = (d: DossierCartes) => [d.id, ...dossiers.filter((x) => x.parent_id === d.id).map((x) => x.id)]
   const dansDossier = vue === SANS ? sansDossier : dossierOuvert ? cartes.filter((c) => c.dossier_id === dossierOuvert.id) : []
   const affichees = dansDossier.filter((c) => (c.format ?? 'grand') === taille)
   const nbAutreTaille = dansDossier.length - affichees.length
@@ -245,15 +258,41 @@ export default function CartesVoeux() {
         </div>
       ) : (
         <div className="space-y-2">
-          <button onClick={() => setVue(null)} className="text-sm text-havane">
-            ← Tous les dossiers
+          <button onClick={() => setVue(parentOuvert?.id ?? null)} className="text-sm text-havane">
+            ← {parentOuvert ? `${parentOuvert.icone} ${parentOuvert.nom}` : 'Tous les dossiers'}
           </button>
           <div className="flex items-center justify-between gap-3">
             <h1 className="text-lg font-semibold text-havane truncate">
-              {dossierOuvert ? `${dossierOuvert.icone} ${dossierOuvert.nom}` : '📂 Sans dossier'}
+              {dossierOuvert
+                ? parentOuvert
+                  ? `${parentOuvert.nom} › ${dossierOuvert.icone} ${dossierOuvert.nom}`
+                  : `${dossierOuvert.icone} ${dossierOuvert.nom}`
+                : '📂 Sans dossier'}
             </h1>
             {boutonAjouter}
           </div>
+          {dossierOuvert && !dossierOuvert.parent_id && (
+            <div className="flex flex-wrap gap-2">
+              {sousDossiers.map((d) => {
+                const n = cartes.filter((c) => c.dossier_id === d.id).length
+                return (
+                  <button
+                    key={d.id}
+                    onClick={() => setVue(d.id)}
+                    className="rounded-full bg-white shadow-sm border border-havane/20 px-3 py-1.5 text-sm text-havane"
+                  >
+                    {d.icone} {d.nom} <span className="text-encre/40">({n})</span>
+                  </button>
+                )
+              })}
+              <button
+                onClick={() => nouveauDossier(dossierOuvert)}
+                className="rounded-full border-2 border-dashed border-havane/30 px-3 py-1 text-sm text-havane"
+              >
+                + Sous-dossier
+              </button>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-2">
             {(['grand', 'petit'] as FormatCarte[]).map((f) => (
               <button
@@ -310,9 +349,11 @@ export default function CartesVoeux() {
         <p className="text-sm text-encre/60">Chargement…</p>
       ) : vue === null ? (
         <div className="grid grid-cols-2 gap-3">
-          {dossiers.map((d) => {
-            const n = cartes.filter((c) => c.dossier_id === d.id).length
-            const premiere = cartes.find((c) => c.dossier_id === d.id)
+          {racines.map((d) => {
+            const ids = famille(d)
+            const n = cartes.filter((c) => c.dossier_id && ids.includes(c.dossier_id)).length
+            const nSous = ids.length - 1
+            const premiere = cartes.find((c) => c.dossier_id && ids.includes(c.dossier_id))
             return (
               <button
                 key={d.id}
@@ -331,6 +372,7 @@ export default function CartesVoeux() {
                   </span>
                   <span className="block text-xs text-encre/50">
                     {n} carte{n > 1 ? 's' : ''}
+                    {nSous > 0 && ` · ${nSous} sous-dossier${nSous > 1 ? 's' : ''}`}
                   </span>
                 </span>
               </button>
@@ -351,7 +393,7 @@ export default function CartesVoeux() {
             </button>
           )}
           <button
-            onClick={nouveauDossier}
+            onClick={() => nouveauDossier()}
             className="rounded-xl border-2 border-dashed border-havane/30 p-3 text-sm font-medium text-havane"
           >
             + Nouveau dossier
@@ -413,6 +455,7 @@ export default function CartesVoeux() {
       {generateur && (
         <GenerateurCarte
           dossier={dossierOuvert}
+          nomFamille={parentOuvert ? `${parentOuvert.nom} ${dossierOuvert?.nom ?? ''}` : undefined}
           formatInitial={taille}
           onFermer={() => setGenerateur(false)}
           onAjoute={charger}
@@ -995,11 +1038,14 @@ function FicheCarte({
             className="flex-1 border rounded-lg px-2 py-1 bg-white"
           >
             <option value="">— Sans dossier —</option>
-            {dossiers.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.icone} {d.nom}
-              </option>
-            ))}
+            {dossiers
+              .filter((d) => !d.parent_id)
+              .flatMap((d) => [d, ...dossiers.filter((x) => x.parent_id === d.id)])
+              .map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.parent_id ? `\u00A0\u00A0\u00A0↳ ${d.icone} ${d.nom}` : `${d.icone} ${d.nom}`}
+                </option>
+              ))}
           </select>
         </label>
 
